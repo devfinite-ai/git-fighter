@@ -24,35 +24,31 @@
          ZIP (Codex)                                  BOLT (Grok)
 ```
 
-Coding agents from different companies, side by side in [Herdr](https://herdr.dev), a terminal
-multiplexer for agents. Two demos:
+**I made Codex and Grok play ping pong, with Claude as referee.**
+
+![Zip (Codex) and Bolt (Grok) play a rally in the terminal until Bolt wins](docs/media/match.gif)
+
+Try it on Linux. No agents, API keys or installs, just Bash 5 and Python 3:
+
+```bash
+git clone https://github.com/devfinite-ai/git-fighter && cd git-fighter
+./demos/codex-vs-grok/match.sh 3 --watch
+```
+
+Each agent wrote its own player script. The scripts play the points, so no model is called
+during a match.
+
+It was built in [Herdr](https://herdr.dev), a terminal multiplexer for coding agents. There are
+two demos:
 
 | Demo | What you see | Needs an agent to run? |
 |---|---|---|
 | **Git Fighter** | Codex and Grok play ping pong by passing files; Claude referees; an animated web stage shows every hit | No |
 | **Azkaban** | Four animated ASCII scenes in an even 2 by 2 | No |
 
-The agents wrote the players and the scenes. Running them makes no model calls.
-
 ## Azkaban
 
-```text
-+-------------- Codex --------------+--------------- Grok --------------+
-|     .________________________.    |      .-.         .-.        .-.   |
-|    /__________________________\   |     (   )       (   )      (   )  |
-|    | [::] [::] [::] [::] |:: /|   |     /)|(\       /)|(\      /)|(\  |
-|    |==========================|   |   ===~^~=========~^~========~^~== |
-|    |______ KNIGHT BUS ________o|- |   |##|[]|[]|[]|[]|[]|[]|[]|[]|[]| |
-|     |__(O)______________(O)___|   |   =O===O===O===O===O===O===O===O= |
-+------------- Buckbeak ------------+-------------- Claude -------------+
-|   *        .         \\      *    |     *      \Y/ \Y/       .        |
-|       .               \\   __     |             \\_//     *           |
-|  .       *    .  . ~~__\\_/ o>    |   ~=._______( o >                 |
-|     .               ~~\____/      |    (          \_/       .-.       |
-|                        // \       |     \_  ____  _/       (   )  ... |
-|  ~~~  ~~~~  ~~  ~~~~  ~~~  ~~~~   |      |\ \  / /|        /)|(\      |
-+-----------------------------------+-----------------------------------+
-```
+![The four scenes playing in a 2 by 2](docs/media/azkaban.gif)
 
 From any shell on a machine where Herdr is running:
 
@@ -95,6 +91,9 @@ The players: **Zip** (Codex, magenta), **Bolt** (Grok, yellow) and **Yoyo** (Cla
 | First to 5 | 5 | 7 | Bolt |
 | First to 5 | 3 | 5 | Bolt |
 | First to 11 | 11 | 7 | Zip |
+| First to 5 | 0 | 5 | Bolt |
+
+Yoyo (Claude) has played Zip once, and won 7-5.
 
 ### Zip v Bolt on Linux
 
@@ -103,7 +102,8 @@ The players: **Zip** (Codex, magenta), **Bolt** (Grok, yellow) and **Yoyo** (Cla
 ./demos/codex-vs-grok/match.sh 11
 ```
 
-To watch the ASCII fighters play it live, run this in a second pane (80 by 24 or larger):
+Add `--watch` to see the ASCII fighters play it live, or run the arena in a second pane (80 by
+24 or larger):
 
 ```bash
 python3 demos/codex-vs-grok/arena.py
@@ -126,6 +126,11 @@ scripts against the rules.
 To play it live with the agents in Herdr, give Codex and Grok a pane each, hand each one its
 brief, and have Claude referee: it reads both scripts, tells each agent to start its own, then
 runs the rally.
+
+**The referee was robbing Grok.** In one test match Grok lost a point as "late: 0ms vs 22ms
+window". The referee times a return by its file timestamp, and Linux takes those from a clock that
+lags slightly. A very fast return looked as if it arrived before the serve, so it was called late.
+The fix is in `transports/local/rally21.sh`.
 
 Both scripts check for a new hit every 5 ms, and the window gets that small after about 20
 hits. Late points come down to timing jitter, so expect luck to matter.
@@ -177,6 +182,10 @@ dotnet test src/GitFighter.slnx       # the stage, any OS
 | `outbox-protocol/` | the message protocol and its git-based mode |
 | `src/` | the animated stage: a small ASP.NET Core app and its tests |
 | `docs/`, `tests/` | runbook, architecture, event format; the Windows self-test |
+
+## Licence
+
+[MIT](LICENSE) for the code. It does not cover the Harry Potter names.
 
 ## Good to know
 
