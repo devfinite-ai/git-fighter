@@ -1,0 +1,11 @@
+# This machine's settings (outbox path, repo node). Copy gitfighter.config.example.json.
+gitfighter.config.json
+# Game data never lives here: it goes to the configured outbox.
+outbox/
+
+# .NET build output (src/)
+bin/
+obj/
+
+# Python
+__pycache__/

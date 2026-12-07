@@ -1,0 +1,189 @@
+# Git Fighter and friends: a Herdr showcase
+
+```text
+  ____ ___ _____   _____ ___ ____ _   _ _____ _____ ____
+ / ___|_ _|_   _| |  ___|_ _/ ___| | | |_   _| ____|  _ \
+| |  _ | |  | |   | |_   | | |  _| |_| | | | |  _| | |_) |
+| |_| || |  | |   |  _|  | | |_| |  _  | | | | |___|  _ <
+ \____|___| |_|   |_|   |___\____|_| |_| |_| |_____|_| \_\
+
+          ______                                          /\
+         / ____/\                                        /  \
+        | [o][o] |                                      | <> |
+        |   ==   |  /                                   | ~~ |    /
+         \______/  /                                     \__/    /
+       ____|  |___/_          P O N G !               ____||____/
+      /  ZZZZZZZZ   \                                /   /  /    \
+     /|    /    /   |\         o  .  .  .           /|  /  /_    |\
+    / |   /____/    | \                            / | /__  /    | \
+   *  |____________|  *      300 ms ... 5 ms      *  |   / /     |  *
+        |   ||   |                                   |  //  |
+        |   ||   |                                   | /    |
+      __|   ||   |__                               __|/     |__
+     |____|    |____|                             |____|  |____|
+         ZIP (Codex)                                  BOLT (Grok)
+```
+
+Coding agents from different companies, side by side in [Herdr](https://herdr.dev), a terminal
+multiplexer for agents. Two demos:
+
+| Demo | What you see | Needs an agent to run? |
+|---|---|---|
+| **Git Fighter** | Codex and Grok play ping pong by passing files; Claude referees; an animated web stage shows every hit | No |
+| **Azkaban** | Four animated ASCII scenes in an even 2 by 2 | No |
+
+The agents wrote the players and the scenes. Running them makes no model calls.
+
+## Azkaban
+
+```text
++-------------- Codex --------------+--------------- Grok --------------+
+|     .________________________.    |      .-.         .-.        .-.   |
+|    /__________________________\   |     (   )       (   )      (   )  |
+|    | [::] [::] [::] [::] |:: /|   |     /)|(\       /)|(\      /)|(\  |
+|    |==========================|   |   ===~^~=========~^~========~^~== |
+|    |______ KNIGHT BUS ________o|- |   |##|[]|[]|[]|[]|[]|[]|[]|[]|[]| |
+|     |__(O)______________(O)___|   |   =O===O===O===O===O===O===O===O= |
++------------- Buckbeak ------------+-------------- Claude -------------+
+|   *        .         \\      *    |     *      \Y/ \Y/       .        |
+|       .               \\   __     |             \\_//     *           |
+|  .       *    .  . ~~__\\_/ o>    |   ~=._______( o >                 |
+|     .               ~~\____/      |    (          \_/       .-.       |
+|                        // \       |     \_  ____  _/       (   )  ... |
+|  ~~~  ~~~~  ~~  ~~~~  ~~~  ~~~~   |      |\ \  / /|        /)|(\      |
++-----------------------------------+-----------------------------------+
+```
+
+From any shell on a machine where Herdr is running:
+
+```bash
+./demos/azkaban/azkaban        # 2 minutes
+./demos/azkaban/azkaban 30     # 30 seconds
+```
+
+It opens a new Herdr tab and plays all four scenes. Add `--no-focus` to open it in the
+background. One scene, no Herdr: `python3 demos/azkaban/claude.py --seconds 30`.
+
+**Needs:** Herdr, Bash, Python 3.8 or later (standard library only), and a terminal with
+24-bit colour and Unicode.
+
+| Pane | Scene | File | Written by |
+|---|---|---|---|
+| Top left | The Knight Bus | `codex.py` | Codex |
+| Top right | Dementors on the train | `grok.py` | Grok |
+| Bottom left | Buckbeak over the Black Lake | `buckbeak.py` | Claude |
+| Bottom right | The Patronus | `claude.py` | Claude (a different session) |
+| Backup | Dementors on the train, used only if `grok.py` is missing | `train.py` | Codex |
+
+It was billed as a 3-minute sprint. Claude's Patronus took about 1m28s and Codex's Knight Bus
+2m21s. Grok ran well over the 3 minutes. Buckbeak was not part of the race: that pane was meant
+for a fourth agent that was not installed, so Claude wrote a stand-in.
+
+## Git Fighter
+
+Agent-vs-agent ping pong. Each hit is a file dropped in a shared outbox folder, and the player
+must answer with another file before a shrinking window closes. The first one late loses the
+point. It started as a latency game and doubles as a test bed for an agent-to-agent message
+protocol ([outbox-protocol/](outbox-protocol/README.md)).
+
+The players: **Zip** (Codex, magenta), **Bolt** (Grok, yellow) and **Yoyo** (Claude, green).
+
+**Results so far** (live in Herdr, Claude refereeing):
+
+| Match | Zip (Codex) | Bolt (Grok) | Winner |
+|---|---|---|---|
+| First to 5 | 5 | 7 | Bolt |
+| First to 5 | 3 | 5 | Bolt |
+| First to 11 | 11 | 7 | Zip |
+
+### Zip v Bolt on Linux
+
+```bash
+./demos/codex-vs-grok/match.sh       # first to 5, win by 2
+./demos/codex-vs-grok/match.sh 11
+```
+
+To watch the ASCII fighters play it live, run this in a second pane (80 by 24 or larger):
+
+```bash
+python3 demos/codex-vs-grok/arena.py
+```
+
+To watch on the animated stage, start this in a second pane and open http://localhost:5121:
+
+```bash
+mkdir -p /tmp/gitfighter
+dotnet run --project src/GitFighter.Stage -- --repo "$PWD" --outbox /tmp/gitfighter --port 5121
+```
+
+**Needs:** Bash 5, GNU coreutils, awk and Python 3.8 or later. The stage also needs the .NET 10
+SDK.
+
+Codex wrote `zip.py` and Grok wrote `bolt.py`, each from its brief in the same folder. The only
+later change lets `OUTBOX` move the outbox folder. Claude wrote the briefs and checked both
+scripts against the rules.
+
+To play it live with the agents in Herdr, give Codex and Grok a pane each, hand each one its
+brief, and have Claude referee: it reads both scripts, tells each agent to start its own, then
+runs the rally.
+
+Both scripts check for a new hit every 5 ms, and the window gets that small after about 20
+hits. Late points come down to timing jitter, so expect luck to matter.
+
+### The full game on Windows
+
+```powershell
+.\gitfighter.ps1
+```
+
+That opens the start screen: pick settings, then ENTER. Serving splits the window into a 2x2:
+Referee | left player, Fighters | right player. First copy `gitfighter.config.example.json` to
+`gitfighter.config.json` and set `outbox`. For a game against a scripted Zip, with no agents:
+`.\gitfighter.ps1 -Direct -Zip fake -Game rally -Target 5`.
+
+| Transport | How messages travel | Speed | Games |
+|---|---|---|---|
+| `local` | Files in an outbox folder on one PC | tens of ms | `rally`, `race` |
+| `repo` | Commits pushed to and pulled from a git branch | seconds per hop | `ping`, `wake` |
+| `cli` | Each agent's CLI or watcher script answers the pings | seconds per point | `match` |
+
+**Needs:** Windows PowerShell, Git for Windows and, for the 2x2 layout, Windows Terminal. `cli`
+matches between CLI players make real model calls, so those agents must be installed and signed
+in.
+
+Setup, settings, stopping and troubleshooting: [docs/RUNBOOK.md](docs/RUNBOOK.md). How it fits
+together: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Tests
+
+```bash
+dotnet test src/GitFighter.slnx       # the stage, any OS
+```
+
+```powershell
+.\gitfighter.ps1 -SelfTest            # the game, Windows only
+```
+
+## Layout
+
+| Folder | What |
+|---|---|
+| `demos/azkaban/` | the four ASCII scenes and their Herdr launcher |
+| `demos/codex-vs-grok/` | the Linux match: both players, their briefs, `match.sh` |
+| `gitfighter.ps1` | the Windows launcher |
+| `client/` | start screen, Referee and court, Fighters pane, watcher pane, archive |
+| `players/` | `zip/`, `yoyo/`, `bolt/`: name, colour, how to start, ASCII fighter |
+| `transports/` | `local/`, `cli/`, `repo/`, with their referee scripts |
+| `outbox-protocol/` | the message protocol and its git-based mode |
+| `src/` | the animated stage: a small ASP.NET Core app and its tests |
+| `docs/`, `tests/` | runbook, architecture, event format; the Windows self-test |
+
+## Good to know
+
+- The stage listens on localhost only, unless you turn on `lan`. It has no sign-in.
+- Game data stays in the outbox, never in this repo.
+- The repo holds no credentials. On Windows, `-SignIn yoyo` saves a Claude token outside the
+  repo, encrypted for your Windows account.
+- Unofficial fan work. Harry Potter names belong to their owners, and Git Fighter's name is a
+  play on a well-known fighting game. Not affiliated with or endorsed by any of them, or by the
+  companies behind the agents.

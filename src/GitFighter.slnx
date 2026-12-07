@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="GitFighter.Stage/GitFighter.Stage.csproj" />
+  <Project Path="GitFighter.Stage.Tests/GitFighter.Stage.Tests.csproj" />
+</Solution>

@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <!-- The stage bridge: follows <outbox>/runs/<game>/events.jsonl, pushes events over SignalR
+       (/hub) and serves the web stage (wwwroot). No auth, secrets or tokens. -->
+  <PropertyGroup>
+    <RootNamespace>GitFighter.Stage</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="GitFighter.Stage.Tests" />
+  </ItemGroup>
+</Project>

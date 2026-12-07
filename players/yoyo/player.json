@@ -1,0 +1,29 @@
+{
+  "id": "yoyo",
+  "name": "Yoyo",
+  "agent": "Claude",
+  "color": "Green",
+  "dimColor": "DarkGreen",
+  "beep": 330,
+  "winBeep": 220,
+  "enabled": true,
+  "order": 2,
+  "card": ["plays: event-queued file watcher", "style: on a string, always comes back", "color: green, low blip"],
+  "stage": { "riv": "", "artboard": "Yoyo", "stateMachine": "Fighter" },
+  "local": {
+    "tag": "CLAUDE",
+    "pane": "returner",
+    "returner": { "rally": "rallyer.ps1", "race": "racer.ps1" }
+  },
+  "cli": {
+    "exe": ["%USERPROFILE%\\.local\\bin\\claude.exe"],
+    "args": ["-p", "{prompt}", "--tools", "", "--disallowedTools", "Edit", "Write", "NotebookEdit", "Bash", "WebFetch", "WebSearch", "--no-session-persistence", "--output-format", "text"],
+    "cwd": "{run}",
+    "describe": "claude -p, no tools",
+    "env": { "CLAUDE_CONFIG_DIR": "%LOCALAPPDATA%\\GitFighter\\claude" },
+    "auth": { "args": ["auth", "status"], "signedIn": "json:loggedIn" },
+    "signIn": ["setup-token"],
+    "token": { "env": "CLAUDE_CODE_OAUTH_TOKEN", "prompt": "Paste the token that setup-token printed (sk-ant-oat...)", "looksLike": "^sk-ant-oat" },
+    "watcher": { "script": "watcher.ps1", "tag": "CLAUDE", "timeoutSec": 30 }
+  }
+}

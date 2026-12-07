@@ -1,0 +1,35 @@
+# src: the stage bridge (.NET)
+
+`GitFighter.Stage` is a small ASP.NET Core app (.NET 10, warnings are errors) that shows games
+on the animated stage. It does not run games: the referees and players in `transports/` and
+`players/` do, and it only reads what they write.
+
+- Follows the newest `<outbox>/runs/<game>/events.jsonl` (or `--game <name>`), contract in
+  `../docs/EVENTS.md`. It moves to a newer game by itself, about once a second.
+- Pushes events over SignalR at `/hub`: on connect, `replay` (the whole match so far, with
+  `epoch`, `game` and `events: [{seq, data}]`), then `event` (`{epoch, game, seq, data}`) per
+  new line. A new `replay` with a higher `epoch` means it moved to another game.
+- Serves the stage (`GitFighter.Stage/wwwroot`, plain ES modules, no build step) and
+  `/api/players` (display fields from `players/*/player.json`, never the `cli` block),
+  `/api/games`, `/api/match`, `/api/health`.
+- Settings: the outbox from `gitfighter.config.json` (`outbox`), optional
+  `"stage": { "port": 5121, "lan": false }`. Command line overrides: `--outbox`, `--game`,
+  `--port`, `--lan true`, `--repo`, `--config`, `--pollMs`.
+- Localhost only by default. `--lan true` (or `"lan": true`) listens on every interface; there
+  is no auth, so only on a network you trust. No secrets or tokens anywhere.
+
+```
+GitFighter.slnx
+GitFighter.Stage/          the bridge: Program.cs, StageOptions, EventLogReader, MatchState, MatchFeed (+ hub), PlayerCatalog
+GitFighter.Stage/wwwroot/  the stage: index.html, stage.js, fighter-rig.js, signalr-lite.js
+GitFighter.Stage.Tests/    xunit: options, tail reader, match following, player catalog, hub + endpoints in memory
+```
+
+Build and test:
+
+```powershell
+dotnet test src\GitFighter.slnx
+```
+
+The launcher builds it (Release) on first use and runs it hidden; see `../docs/RUNBOOK.md`,
+section 11.

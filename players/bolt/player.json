@@ -1,0 +1,22 @@
+{
+  "id": "bolt",
+  "name": "Bolt",
+  "agent": "Grok",
+  "color": "Yellow",
+  "dimColor": "DarkYellow",
+  "beep": 550,
+  "winBeep": 660,
+  "enabled": true,
+  "order": 3,
+  "notes": "Grok has no CLI this PC can call, so it plays through its own watcher (watcher.ps1, written by Grok, reviewed before use). Cli matches only.",
+  "card": ["plays: Grok's own outbox watcher", "style: strikes first, asks later", "color: yellow, middle blip"],
+  "stage": { "riv": "", "artboard": "Bolt", "stateMachine": "Fighter" },
+  "cli": {
+    "exe": [],
+    "args": [],
+    "describe": "Grok's own watcher (players\\bolt\\watcher.ps1)",
+    "auth": null,
+    "signIn": [],
+    "watcher": { "script": "watcher.ps1", "tag": "GROK", "timeoutSec": 30 }
+  }
+}

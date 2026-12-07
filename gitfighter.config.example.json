@@ -1,0 +1,11 @@
+{
+  "outbox": "C:\\path\\to\\your\\outbox",
+  "prefix": "HOME-NETWORK-GF",
+  "repo": {
+    "remote": "//your-server/path/to/shared.git",
+    "branch": "outbox/repo-mode",
+    "node": "",
+    "to": "other-pc-claude"
+  },
+  "stage": { "port": 5121, "lan": false }
+}

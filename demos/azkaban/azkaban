@@ -1,0 +1,36 @@
+#!/usr/bin/env python3
+"""Play the Azkaban demo in a new even 2 by 2 Herdr tab. Usage: azkaban [seconds] [--no-focus]"""
+import argparse, json, os, shlex, shutil, subprocess, sys, time
+
+ap = argparse.ArgumentParser(description="Play the Azkaban demo in a new even 2 by 2 Herdr tab.")
+ap.add_argument("seconds", nargs="?", type=int, default=120)
+ap.add_argument("--no-focus", action="store_true", help="open the tab in the background")
+args = ap.parse_args()
+if not shutil.which("herdr"):
+    sys.exit("azkaban: herdr is not on PATH. One scene without it: python3 claude.py --seconds 30")
+D = os.path.dirname(os.path.realpath(__file__))
+
+
+def herdr(*a):
+    r = json.loads(subprocess.check_output(["herdr", *a]) or b"{}").get("result", {})
+    return (r.get("root_pane") or r.get("pane") or {}).get("pane_id")
+
+
+ws = os.environ.get("HERDR_WORKSPACE_ID")
+tl = herdr("tab", "create", *(["--workspace", ws] if ws else []), "--cwd", D, "--label", "Azkaban demo",
+           "--no-focus" if args.no_focus else "--focus")
+tr = herdr("pane", "split", "--pane", tl, "--direction", "right", "--cwd", D, "--no-focus")
+bl = herdr("pane", "split", "--pane", tl, "--direction", "down", "--cwd", D, "--no-focus")
+br = herdr("pane", "split", "--pane", tr, "--direction", "down", "--cwd", D, "--no-focus")
+# train.py is Codex's backup for the Dementor scene, used only if grok.py is missing.
+grok = os.path.exists(os.path.join(D, "grok.py"))
+show = [(tl, "codex", "Codex: Knight Bus"),
+        (tr, "grok" if grok else "train", ("Grok" if grok else "Codex") + ": Dementors on the train"),
+        (bl, "buckbeak", "Buckbeak"),
+        (br, "claude", "Claude: Patronus")]
+for p, _, label in show:
+    herdr("pane", "rename", p, label)
+time.sleep(1.5)  # let the four shells reach their prompts
+play = shlex.quote(os.path.join(D, "play.sh"))
+for p, scene, _ in show:
+    subprocess.run(["herdr", "pane", "run", p, f"bash {play} {scene} {args.seconds}"], stdout=subprocess.DEVNULL)

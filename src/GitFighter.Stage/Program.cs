@@ -1,0 +1,46 @@
+// Git Fighter stage bridge. Follows the newest (or --game) <outbox>/runs/<game>/events.jsonl and
+// pushes its events to the web stage over SignalR at /hub; serves the stage from wwwroot.
+//   dotnet run --project src/GitFighter.Stage -- [--game <name>] [--lan true] [--port 5121]
+// The outbox comes from gitfighter.config.json (or --outbox). Localhost only unless --lan true.
+// No auth, secrets or tokens: it only reads game events and player display fields.
+using GitFighter.Stage;
+using Microsoft.Extensions.FileProviders;
+
+var pre = new ConfigurationBuilder().AddCommandLine(args).Build();
+var repoRoot = StageOptions.ResolveRepoRoot(pre);
+// The stage's files live next to the project, wherever the build output runs from.
+var webRoot = Path.Combine(repoRoot, "src", "GitFighter.Stage", "wwwroot");
+
+var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = args, WebRootPath = webRoot });
+builder.Services.AddSingleton(sp => StageOptions.From(sp.GetRequiredService<IConfiguration>(), repoRoot));
+builder.Services.AddSingleton(sp =>
+{
+    var o = sp.GetRequiredService<StageOptions>();
+    return new MatchState(o.RunsDir, o.Game);
+});
+builder.Services.AddHostedService<MatchFeed>();
+builder.Services.AddSignalR();
+
+// Bind before Build: the address comes from the same settings (localhost, or every interface with lan).
+builder.WebHost.UseUrls(StageOptions.ListenUrl(builder.Configuration, repoRoot));
+
+var app = builder.Build();
+var options = app.Services.GetRequiredService<StageOptions>();
+
+app.UseDefaultFiles();
+app.UseStaticFiles(new StaticFileOptions
+{
+    FileProvider = new PhysicalFileProvider(webRoot),
+    OnPrepareResponse = ctx => ctx.Context.Response.Headers.CacheControl = "no-cache",
+});
+
+app.MapHub<StageHub>(StageHub.Route);
+app.MapGet("/api/health", (MatchState state) => Results.Ok(new { ok = true, following = state.CurrentGame, chosen = options.Game, lan = options.Lan }));
+app.MapGet("/api/players", () => Results.Ok(PlayerCatalog.Load(options.RepoRoot)));
+app.MapGet("/api/games", () => Results.Ok(MatchState.ListGames(options.RunsDir)));
+app.MapGet("/api/match", (MatchState state) => Results.Ok(state.Snapshot()));
+
+app.Run();
+
+/// <summary>Entry point, visible to the integration tests.</summary>
+public partial class Program;

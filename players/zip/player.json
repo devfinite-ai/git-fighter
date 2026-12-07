@@ -1,0 +1,32 @@
+{
+  "id": "zip",
+  "name": "Zip",
+  "agent": "Codex",
+  "color": "Magenta",
+  "dimColor": "DarkMagenta",
+  "beep": 780,
+  "winBeep": 1200,
+  "enabled": true,
+  "order": 1,
+  "card": ["plays: Codex's Node watcher", "style: lightning returns, never late", "color: magenta, high blip"],
+  "stage": { "riv": "", "artboard": "Zip", "stateMachine": "Fighter" },
+  "local": {
+    "tag": "CODEX",
+    "pane": "watch",
+    "watcher": {
+      "games": ["rally"],
+      "match": "^\\d{8}$",
+      "runtime": ["%LOCALAPPDATA%\\OpenAI\\Codex\\runtimes\\*\\*\\bin\\node.exe"],
+      "script": ["%USERPROFILE%\\.codex\\worktrees\\*\\home-network\\outbox-pingpong\\game21.cjs"],
+      "args": ["{script}", "{outboxParent}", "--gf-rally", "{match}"]
+    },
+    "fake": "fake.ps1"
+  },
+  "cli": {
+    "exe": ["%LOCALAPPDATA%\\OpenAI\\Codex\\bin\\*\\codex.exe"],
+    "args": ["exec", "-s", "read-only", "--skip-git-repo-check", "--ephemeral", "-c", "model_reasoning_effort=\"{effort}\"", "-C", "{run}", "{prompt}"],
+    "describe": "codex exec, read-only, effort {effort}",
+    "auth": { "args": ["login", "status"], "signedIn": "exit0" },
+    "signIn": ["login"]
+  }
+}

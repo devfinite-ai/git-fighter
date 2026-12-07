@@ -1,0 +1,8 @@
+# Shell scripts must keep LF endings or Git Bash cannot run them.
+*.sh text eol=lf
+*.py text eol=lf
+demos/azkaban/azkaban text eol=lf
+# PowerShell and docs: let Git normalise; the scripts stay plain ASCII.
+*.ps1 text
+*.md text
+*.json text
