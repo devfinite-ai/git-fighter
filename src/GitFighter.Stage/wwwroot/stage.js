@@ -24,6 +24,11 @@ const match = { epoch: -1, game: null, events: new Map(), maxSeq: 0, next: 1 };
 let view = newView();
 let queue = [];        // actions waiting to play
 let current = null;    // the action playing now
+let quiet = false;     // skipping ahead (endNow): state changes apply, fighters do not animate
+let manual = false;    // a manual replay (R) is playing: a reconnect must not cut it short
+
+// Every fighter trigger goes through here, so skipped play never animates.
+function fire(s, name) { const rig = view.rigs[s]; if (rig && !quiet) rig.fire(name); }
 
 function newView() {
   return {
@@ -36,7 +41,7 @@ function newView() {
 
 function resetMatch(epoch, game) {
   match.epoch = epoch; match.game = game; match.events = new Map(); match.maxSeq = 0; match.next = 1;
-  view = newView(); queue = []; current = null;
+  view = newView(); queue = []; current = null; manual = false;
 }
 
 function addEvent(seq, data) {
@@ -47,17 +52,36 @@ function addEvent(seq, data) {
 // On connect, and whenever the bridge switches game: the whole match so far. Everything before
 // the last serve is applied at once; the last point (and the final, if any) is played out.
 function onReplay(snap) {
+  if (snap.epoch === match.epoch && manual) {   // a reconnect while R plays: keep playing
+    for (const e of snap.events) addEvent(e.seq, e.data);
+    return;
+  }
   if (snap.epoch !== match.epoch) resetMatch(snap.epoch, snap.game);
   for (const e of snap.events) addEvent(e.seq, e.data);
   let lastServe = 0;
   for (const [seq, d] of match.events) if (d.type === 'serve' && seq > lastServe) lastServe = seq;
   fastForward(lastServe - 1);
+  if (isStopped(match.events.get(match.maxSeq))) endNow();
 }
 
 function onEvent(msg) {
   if (msg.epoch < match.epoch) return;
   if (msg.epoch > match.epoch) resetMatch(msg.epoch, msg.game);
   addEvent(msg.seq, msg.data);
+  if (isStopped(msg.data)) endNow();
+}
+
+// A stopped game (Stop in the settings menu, a player leaving) shows GAME STOPPED at once
+// instead of playing out the rally still queued. A normal final plays at its usual pace.
+const isStopped = (d) => d && d.type === 'final' && d.stopped === true;
+function endNow() {
+  quiet = true;
+  try {
+    if (current) { current.update && current.update(1); current.end && current.end(); current = null; }
+    for (const a of queue) { a.start && a.start(); a.update && a.update(1); a.end && a.end(); }
+    queue = [];
+    fastForward(match.maxSeq);
+  } finally { quiet = false; }
 }
 
 // Apply events up to seq instantly (no animation).
@@ -76,6 +100,7 @@ function replayFromStart() {
   const { epoch, game, events, maxSeq } = match;
   resetMatch(epoch, game);
   match.events = events; match.maxSeq = maxSeq;
+  manual = true;
 }
 
 // ---- Turning events into actions --------------------------------------------------------
@@ -130,7 +155,7 @@ function plan(e) {
         start() {
           view.point = e.point; view.hits = []; view.holder = srv;
           view.gate = { s: recv, win: view.w0 };
-          view.rigs[srv] && view.rigs[srv].fire('serve');
+          fire(srv, 'serve');
           view.balls = [{ s: srv, ...PADDLE[srv] }];
           view.status = `Point ${e.point}: ${nameOf(srv)} serves`;
         },
@@ -149,7 +174,7 @@ function plan(e) {
         update(p) {
           Object.assign(view.balls[0] || {}, arc(from, to, p));
           const rig = view.rigs[s];
-          if (!swung && p >= 0.72 && rig) { swung = true; rig.setNumber('speed', 1 - e.ms / Math.max(1, e.window_ms)); rig.fire('swing'); }
+          if (!swung && p >= 0.72 && rig) { swung = true; rig.setNumber('speed', 1 - e.ms / Math.max(1, e.window_ms)); fire(s, 'swing'); }
         },
         end() {
           view.hits.push({ hit: e.hit, s, ms: e.ms, win: e.window_ms });
@@ -171,7 +196,7 @@ function plan(e) {
           start() { view.gate = { s, win: e.miss.window_ms, late: true }; view.balls = [{ s, ...from }]; },
           update(p) {
             Object.assign(view.balls[0] || {}, arc(from, past, p, 100));
-            if (!missed && p >= 0.7) { missed = true; view.rigs[s] && view.rigs[s].fire('miss'); }
+            if (!missed && p >= 0.7) { missed = true; fire(s, 'miss'); }
           },
           end() {
             label(s, e.miss.ms == null ? 'NO RETURN' : `LATE ${fmt(e.miss.ms)}`, '#ff6b6b', 0, 30);
@@ -191,7 +216,7 @@ function plan(e) {
               const m = ms[b.s];
               if (m == null) { b.y = Math.min(TABLE.y + 120, PADDLE[b.s].y + 200 * p); continue; }   // sat out: the ball drops
               const at = 0.15 + 0.7 * (m / slow);
-              if (p >= at - 0.12 && !fired[b.s]) { fired[b.s] = true; view.rigs[b.s] && (view.rigs[b.s].setNumber('speed', 1 - m / slow + 0.2), view.rigs[b.s].fire('swing')); }
+              if (p >= at - 0.12 && !fired[b.s]) { fired[b.s] = true; view.rigs[b.s] && view.rigs[b.s].setNumber('speed', 1 - m / slow + 0.2); fire(b.s, 'swing'); }
               if (p >= at) Object.assign(b, arc(PADDLE[b.s], CENTER, Math.min(1, (p - at) / 0.25), 50));
             }
           },
@@ -222,7 +247,7 @@ function plan(e) {
       start() {
         const w = side(e.winner);
         view.scores = { ...e.scores }; view.gate = null; view.balls = []; view.hits = []; view.thinking = { left: false, right: false };
-        if (w) { view.rigs[w] && view.rigs[w].fire('win'); view.rigs[other(w)] && view.rigs[other(w)].fire('lose'); }
+        if (w) { fire(w, 'win'); fire(other(w), 'lose'); }
         view.banner = w
           ? { text: `${nameOf(w)} WINS`, color: colorOf(w), sub: `${nameOf('left')} ${e.scores.left} - ${e.scores.right} ${nameOf('right')}` }
           : { text: 'GAME STOPPED', color: '#ccc', sub: `${e.reason}.  ${nameOf('left')} ${e.scores.left} - ${e.scores.right} ${nameOf('right')}` };
@@ -256,6 +281,7 @@ function advance(dt) {
     current.update && current.update(Math.min(1, current.t / current.dur));
     if (current.t >= current.dur) { current.end && current.end(); current = null; }
   }
+  if (manual && !current && !queue.length && match.next > match.maxSeq) manual = false;   // the replay caught up
   for (const s of ['left', 'right']) view.rigs[s] && view.rigs[s].advance(dt);
   for (const l of view.labels) { l.age += dt; l.y -= dt * 18; }
   view.labels = view.labels.filter((l) => l.age < l.ttl);
@@ -363,7 +389,8 @@ function drawPanel() {
     text(w ? nameOf(w)[0] : '-', x + 11, 700, { size: 12, color: '#111', align: 'center', weight: 800 });
     x += 26;
   }
-  text(conn === 'live' ? (match.game || 'waiting for a game') : conn, W - 20, 700, { size: 12, color: conn === 'live' ? '#7a8' : '#d96', align: 'right' });
+  // Kept out of the bottom-right corner: the Settings button sits there.
+  text(conn === 'live' ? (match.game || 'waiting for a game') : conn, W - 110, 652, { size: 12, color: conn === 'live' ? '#7a8' : '#d96', align: 'right' });
 
   if (view.banner) return;   // the final banner covers the tables
   if (view.mode === 'rally' && view.hits.length) {
@@ -410,7 +437,7 @@ function drawOverlays() {
     text(b.text, W / 2, 275, { size: 84, weight: 900, color: b.color, align: 'center' });
     text(b.sub, W / 2, 345, { size: 24, color: '#ddd', align: 'center' });
   }
-  if (!view.mode) text('Waiting for a game. Start one with gitfighter.ps1; it appears here.', W / 2, 330, { size: 22, color: '#99a', align: 'center' });
+  if (!view.mode) text('Waiting for a game. Press S (Settings) or run gitfighter.ps1; it appears here.', W / 2, 330, { size: 22, color: '#99a', align: 'center' });
 }
 
 function fit() {
@@ -439,6 +466,7 @@ async function main() {
   fit();
   window.addEventListener('resize', fit);
   window.addEventListener('keydown', (k) => {
+    if (document.querySelector('dialog[open]') || k.ctrlKey || k.metaKey || k.altKey) return;   // the settings menu has the keys
     if (k.key === 'r' || k.key === 'R') replayFromStart();
     if (k.key === 'f' || k.key === 'F') (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {});
   });

@@ -101,4 +101,65 @@ public sealed class MatchStateTests : IDisposable
         Game("B", "{}\n", DateTime.UtcNow);
         Assert.Equal(["B", "A"], MatchState.ListGames(Runs).Select(g => g.Game));
     }
+
+    // ---- A started match is held until its final has been read ------------------------
+
+    private const string Final = "{\"v\":1,\"type\":\"final\",\"winner\":null,\"stopped\":true}\n";
+
+    private static List<string?> Types(PollResult r) =>
+        [.. (r.Reset?.Events.Select(e => e.Data) ?? r.Events.Select(e => e.Data)).Select(d => d.GetProperty("type").GetString())];
+
+    [Fact]
+    public void AStoppedFinalIsDeliveredEvenWhenStopComesBeforeTheFirstPoll()
+    {
+        // --game OTHER is chosen; the stage starts OURS and it is stopped before the feed polls.
+        Game("OTHER", "{\"v\":1,\"type\":\"game_on\"}\n");
+        var ours = Game("OURS", "{\"v\":1,\"type\":\"game_on\"}\n");
+        var s = new MatchState(Runs, "OTHER");
+        s.Follow("OURS");
+        TempDir.Append(ours, Final);
+        s.Release("OURS");
+
+        var r = s.Poll(rescan: true);
+        Assert.Equal("OURS", r.Reset?.Game);
+        Assert.Equal(["game_on", "final"], Types(r));
+
+        // Read to the end, it lets go, but stays on screen: with a chosen game there is no
+        // rescan, so GAME STOPPED is not wiped by a jump back.
+        Assert.Null(s.Poll(rescan: true).Reset);
+        Assert.Equal("OURS", s.CurrentGame);
+    }
+
+    [Fact]
+    public void AStoppedFinalIsDeliveredBeforeANewerGameTakesOver()
+    {
+        var ours = Game("OURS", "{\"v\":1,\"type\":\"game_on\"}\n", DateTime.UtcNow.AddMinutes(-1));
+        var s = new MatchState(Runs, null);
+        s.Follow("OURS");
+        Assert.Equal("OURS", s.Poll(rescan: true).Reset?.Game);
+
+        TempDir.Append(ours, Final);
+        File.SetLastWriteTimeUtc(ours, DateTime.UtcNow.AddMinutes(-1));
+        Game("NEWER", "{\"v\":1,\"type\":\"game_on\"}\n", DateTime.UtcNow);
+        s.Release("OURS");
+
+        var r = s.Poll(rescan: true);
+        Assert.Null(r.Reset);
+        Assert.Equal(["final"], Types(r));
+        Assert.Equal("NEWER", s.Poll(rescan: true).Reset?.Game);
+    }
+
+    [Fact]
+    public void AReleaseBeforeFollowDoesNotLeaveTheGamePinned()
+    {
+        // The match ended (Release) before the runner got round to Follow: Follow then Release again.
+        Game("OURS", "{\"v\":1,\"type\":\"game_on\"}\n" + Final, DateTime.UtcNow.AddMinutes(-1));
+        var s = new MatchState(Runs, null);
+        s.Release("OURS");
+        s.Follow("OURS");
+        s.Release("OURS");
+        Assert.Equal("OURS", s.Poll(rescan: true).Reset?.Game);
+        Game("NEWER", "{\"v\":1,\"type\":\"game_on\"}\n", DateTime.UtcNow);
+        Assert.Equal("NEWER", s.Poll(rescan: true).Reset?.Game);
+    }
 }

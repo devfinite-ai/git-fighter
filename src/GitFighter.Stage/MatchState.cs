@@ -25,6 +25,8 @@ public sealed class MatchState(string runsDir, string? chosenGame)
     private readonly List<StageEvent> _events = [];
     private EventLogReader? _reader;
     private string? _game;
+    private string? _pinned;
+    private bool _releaseAsked;
     private int _epoch;
 
     public string RunsDir { get; } = runsDir;
@@ -44,6 +46,35 @@ public sealed class MatchState(string runsDir, string? chosenGame)
     }
 
     /// <summary>
+    /// Moves to <paramref name="game"/> at the next poll and stays on it, even when another game
+    /// is chosen or newer, until <see cref="Release"/>: the stage started it.
+    /// </summary>
+    public void Follow(string game)
+    {
+        lock (_lock)
+        {
+            _pinned = game;
+            _releaseAsked = false;
+        }
+    }
+
+    /// <summary>
+    /// The started match has ended (its final already written): let go of it once the next poll
+    /// has read it to the end, so the final always reaches the stage first. Then newest-game
+    /// following (if on) carries on as before.
+    /// </summary>
+    public void Release(string game)
+    {
+        lock (_lock)
+        {
+            if (string.Equals(_pinned, game, StringComparison.Ordinal))
+            {
+                _releaseAsked = true;
+            }
+        }
+    }
+
+    /// <summary>
     /// Reads anything new. With <paramref name="rescan"/> (and no chosen game) it first looks for a
     /// newer game and switches to it.
     /// </summary>
@@ -52,9 +83,11 @@ public sealed class MatchState(string runsDir, string? chosenGame)
         lock (_lock)
         {
             var reset = false;
-            if (_reader is null || (rescan && ChosenGame is null))
+            var releaseNow = _releaseAsked;   // asked before this read: the read includes the final
+            var pinnedElsewhere = _pinned is not null && !string.Equals(_pinned, _game, StringComparison.Ordinal);
+            if (_reader is null || pinnedElsewhere || (rescan && ChosenGame is null && _pinned is null))
             {
-                var target = ChosenGame ?? FindNewestGame(RunsDir);
+                var target = _pinned ?? ChosenGame ?? FindNewestGame(RunsDir);
                 if (target is not null && !string.Equals(target, _game, StringComparison.OrdinalIgnoreCase))
                 {
                     _game = target;
@@ -75,6 +108,11 @@ public sealed class MatchState(string runsDir, string? chosenGame)
                 var ev = new StageEvent(_events.Count + 1, data);
                 _events.Add(ev);
                 fresh.Add(new StageEventMessage(_epoch, _game, ev.Seq, data));
+            }
+            if (releaseNow && string.Equals(_pinned, _game, StringComparison.Ordinal))
+            {
+                _pinned = null;
+                _releaseAsked = false;
             }
             return reset
                 ? new PollResult(new MatchSnapshot(_epoch, _game, [.. _events]), [])

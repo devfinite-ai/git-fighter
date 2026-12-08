@@ -116,6 +116,11 @@ mkdir -p /tmp/gitfighter
 dotnet run --project src/GitFighter.Stage -- --repo "$PWD" --outbox /tmp/gitfighter --port 5121
 ```
 
+Or start the match from the stage itself: press **S** (or the Settings button), pick first to 3, 5
+or 11 and Normal or Fast pace (1 s between points instead of 3), then Start match. Stop match
+ends it, players included, and so does stopping the stage. Linux and localhost only: with `lan`
+on, or on Windows, the menu explains why it cannot start one.
+
 **Needs:** Bash 5, GNU coreutils, awk and Python 3.8 or later. The stage also needs the .NET 10
 SDK.
 
@@ -189,7 +194,8 @@ dotnet test src/GitFighter.slnx       # the stage, any OS
 
 ## Good to know
 
-- The stage listens on localhost only, unless you turn on `lan`. It has no sign-in.
+- The stage listens on localhost only, unless you turn on `lan`. It has no sign-in. Its Start and
+  Stop accept only the fixed choices, only from its own localhost page, and never with `lan` on.
 - Game data stays in the outbox, never in this repo.
 - The repo holds no credentials. On Windows, `-SignIn yoyo` saves a Claude token outside the
   repo, encrypted for your Windows account.

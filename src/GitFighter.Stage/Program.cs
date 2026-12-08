@@ -2,7 +2,8 @@
 // pushes its events to the web stage over SignalR at /hub; serves the stage from wwwroot.
 //   dotnet run --project src/GitFighter.Stage -- [--game <name>] [--lan true] [--port 5121]
 // The outbox comes from gitfighter.config.json (or --outbox). Localhost only unless --lan true.
-// No auth, secrets or tokens: it only reads game events and player display fields.
+// No auth, secrets or tokens: it reads game events and player display fields, and on Linux
+// (localhost only) can start and stop one Zip v Bolt match from the settings menu.
 using GitFighter.Stage;
 using Microsoft.Extensions.FileProviders;
 
@@ -19,6 +20,10 @@ builder.Services.AddSingleton(sp =>
     return new MatchState(o.RunsDir, o.Game);
 });
 builder.Services.AddHostedService<MatchFeed>();
+// Starts and stops a Zip v Bolt match from the settings menu; ends it when the server stops.
+builder.Services.AddSingleton(sp => new MatchRunner(
+    sp.GetRequiredService<StageOptions>(), sp.GetRequiredService<MatchState>(), sp.GetRequiredService<ILogger<MatchRunner>>()));
+builder.Services.AddHostedService(sp => sp.GetRequiredService<MatchRunner>());
 builder.Services.AddSignalR();
 
 // Bind before Build: the address comes from the same settings (localhost, or every interface with lan).
@@ -39,6 +44,7 @@ app.MapGet("/api/health", (MatchState state) => Results.Ok(new { ok = true, foll
 app.MapGet("/api/players", () => Results.Ok(PlayerCatalog.Load(options.RepoRoot)));
 app.MapGet("/api/games", () => Results.Ok(MatchState.ListGames(options.RunsDir)));
 app.MapGet("/api/match", (MatchState state) => Results.Ok(state.Snapshot()));
+app.MapControl();
 
 app.Run();
 
