@@ -26,7 +26,9 @@
 
 **I made Codex and Grok play ping pong, with Claude as referee.**
 
-![Zip (Codex) and Bolt (Grok) play a rally in the terminal until Bolt wins](docs/media/match.gif)
+![Pick Zip (Codex) and Bolt (Grok) on the fighter select, then a rally, a miss with gems flying, and Bolt wins 7 to 5](docs/media/stage.gif)
+
+Scenes from a real match on the [animated stage](#zip-v-bolt-on-linux), which Bolt won 7-5.
 
 Try it on Linux. No agents, API keys or installs, just Bash 5 and Python 3:
 
@@ -34,6 +36,8 @@ Try it on Linux. No agents, API keys or installs, just Bash 5 and Python 3:
 git clone https://github.com/devfinite-ai/git-fighter && cd git-fighter
 ./demos/codex-vs-grok/match.sh 3 --watch
 ```
+
+![Zip (Codex) and Bolt (Grok) play a rally in the terminal until Bolt wins](docs/media/match.gif)
 
 Each agent wrote its own player script. The scripts play the points, so no model is called
 during a match.
