@@ -50,6 +50,8 @@ two demos:
 
 ![The four scenes playing in a 2 by 2](docs/media/azkaban.gif)
 
+Credit for the idea goes to [NetworkChuck](https://www.youtube.com/@NetworkChuck).
+
 From any shell on a machine where Herdr is running:
 
 ```bash
