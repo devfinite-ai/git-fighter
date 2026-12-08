@@ -102,6 +102,7 @@ Yoyo (Claude) has played Zip once, and won 7-5.
 ```bash
 ./demos/codex-vs-grok/match.sh       # first to 5, win by 2
 ./demos/codex-vs-grok/match.sh 11
+./demos/codex-vs-grok/match.sh 5 yoyo bolt   # or zip, michael, ashley
 ```
 
 Add `--watch` to see the ASCII fighters play it live, or run the arena in a second pane (80 by
@@ -118,17 +119,20 @@ mkdir -p /tmp/gitfighter
 dotnet run --project src/GitFighter.Stage -- --repo "$PWD" --outbox /tmp/gitfighter --port 5121
 ```
 
-Or start the match from the stage itself: press **S** (or the Settings button), pick first to 3, 5
-or 11 and Normal or Fast pace (1 s between points instead of 3), then Start match. Stop match
-ends it, players included, and so does stopping the stage. Linux and localhost only: with `lan`
-on, or on Windows, the menu explains why it cannot start one.
+Or start the match from the stage itself. With no match on, the page opens on the fighter select:
+pick 1P and 2P from Michael, Ashley, Zip (Codex), Bolt (Grok) and Yoyo (Claude), first to 3, 5 or
+11 and Normal or Fast pace (1 s between points instead of 3), then FIGHT! Press **S** (or the
+Settings button) to bring it back. Stop ends the match, players included, and so does stopping the
+stage. Linux and localhost only: with `lan` on, or on Windows, the menu explains why it cannot
+start one.
 
 **Needs:** Bash 5, GNU coreutils, awk and Python 3.8 or later. The stage also needs the .NET 10
 SDK.
 
-Codex wrote `zip.py` and Grok wrote `bolt.py`, each from its brief in the same folder. The only
-later change lets `OUTBOX` move the outbox folder. Claude wrote the briefs and checked both
-scripts against the rules.
+Codex wrote `zip.py` and Grok wrote `bolt.py`, each from its brief in the same folder. Claude
+wrote `yoyo.py` to the same rules, and `returner.py`, which plays for Michael and Ashley. The only
+later change to the first two lets `OUTBOX` move the outbox folder. Claude wrote the briefs and
+checked both scripts against the rules.
 
 To play it live with the agents in Herdr, give Codex and Grok a pane each, hand each one its
 brief, and have Claude referee: it reads both scripts, tells each agent to start its own, then
@@ -181,10 +185,10 @@ dotnet test src/GitFighter.slnx       # the stage, any OS
 | Folder | What |
 |---|---|
 | `demos/azkaban/` | the four ASCII scenes and their Herdr launcher |
-| `demos/codex-vs-grok/` | the Linux match: both players, their briefs, `match.sh` |
+| `demos/codex-vs-grok/` | the Linux match: the players, the briefs, `match.sh` |
 | `gitfighter.ps1` | the Windows launcher |
 | `client/` | start screen, Referee and court, Fighters pane, watcher pane, archive |
-| `players/` | `zip/`, `yoyo/`, `bolt/`: name, colour, how to start, ASCII fighter |
+| `players/` | `zip/`, `yoyo/`, `bolt/`, `michael/`, `ashley/`: name, colour, how to start, ASCII fighter |
 | `transports/` | `local/`, `cli/`, `repo/`, with their referee scripts |
 | `outbox-protocol/` | the message protocol and its git-based mode |
 | `src/` | the animated stage: a small ASP.NET Core app and its tests |

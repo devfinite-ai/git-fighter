@@ -9,7 +9,8 @@ from pathlib import Path
 
 OUTBOX = Path(os.environ.get("OUTBOX", "/tmp/gitfighter"))
 PLAYERS = Path(__file__).resolve().parents[2] / "players"
-RGB = {"Magenta": (232, 110, 232), "Yellow": (250, 214, 80), "Green": (110, 220, 130)}
+RGB = {"Magenta": (232, 110, 232), "Yellow": (250, 214, 80), "Green": (110, 220, 130),
+       "Blue": (110, 160, 255), "Red": (255, 110, 110)}
 GRAY, WHITE, RED, DIM = (95, 95, 105), (240, 240, 240), (255, 95, 95), (140, 140, 150)
 ARTW = 25
 FLIP = str.maketrans("/\\()[]<>{}", "\\/)(][><}{")

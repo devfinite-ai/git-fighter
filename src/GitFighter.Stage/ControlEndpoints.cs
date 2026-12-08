@@ -5,7 +5,9 @@ namespace GitFighter.Stage;
 
 /// <summary>
 /// The settings menu's API: GET /api/control (can matches start here, and is one running),
-/// POST /api/control/start ({"firstTo": 3|5|11, "pace": "normal"|"fast"}) and
+/// POST /api/control/start ({"firstTo": 3|5|11, "pace": "normal"|"fast", and optionally
+/// "left" and "right": two different ones of "zip"|"bolt"|"yoyo"|"michael"|"ashley",
+/// default zip and bolt}) and
 /// POST /api/control/stop. The POSTs are refused when lan is on, and unless the request comes
 /// from this localhost page: a loopback peer address, a loopback Host and an Origin equal to it.
 /// </summary>
@@ -25,13 +27,13 @@ public static class ControlEndpoints
             {
                 return Answer(StatusCodes.Status403Forbidden, no, runner.Status());
             }
-            var (firstTo, pace, error) = await ReadChoices(req, ct).ConfigureAwait(false);
-            if (error is not null)
+            var (match, error) = await ReadChoices(req, ct).ConfigureAwait(false);
+            if (match is null)
             {
-                return Answer(StatusCodes.Status400BadRequest, error, runner.Status());
+                return Answer(StatusCodes.Status400BadRequest, error!, runner.Status());
             }
             // Not the request's token: if the browser leaves (a reload), the match carries on.
-            var r = await runner.StartAsync(firstTo, pace!).ConfigureAwait(false);
+            var r = await runner.StartAsync(match).ConfigureAwait(false);
             return Answer(r.Status, r.Message, r.State);
         });
 
@@ -79,34 +81,53 @@ public static class ControlEndpoints
         return null;
     }
 
-    /// <summary>Reads {"firstTo", "pace"}: exactly those two fields, each one of the fixed choices.</summary>
-    private static async Task<(int FirstTo, string? Pace, string? Error)> ReadChoices(HttpRequest req, CancellationToken ct)
+    /// <summary>
+    /// Reads {"firstTo", "pace"} or {"firstTo", "pace", "left", "right"}: exactly those fields,
+    /// each one of the fixed choices.
+    /// </summary>
+    private static async Task<(MatchRequest? Match, string? Error)> ReadChoices(HttpRequest req, CancellationToken ct)
     {
-        const string bad = "Choose first to 3, 5 or 11, and pace normal or fast.";
+        const string bad = "Send firstTo (3, 5 or 11) and pace (normal or fast), and optionally left and right.";
         if (!req.HasJsonContentType())
         {
-            return (0, null, "Send the choices as JSON.");
+            return (null, "Send the choices as JSON.");
         }
         if (req.ContentLength is > MaxBody)
         {
-            return (0, null, bad);
+            return (null, bad);
         }
         try
         {
             using var doc = await JsonDocument.ParseAsync(req.Body, cancellationToken: ct).ConfigureAwait(false);
             var root = doc.RootElement;
-            if (root.ValueKind != JsonValueKind.Object || root.EnumerateObject().Count() != 2
+            if (root.ValueKind != JsonValueKind.Object
                 || !root.TryGetProperty("firstTo", out var f) || f.ValueKind != JsonValueKind.Number || !f.TryGetInt32(out var firstTo)
-                || !root.TryGetProperty("pace", out var p) || p.ValueKind != JsonValueKind.String
-                || !MatchChoices.FirstTo.Contains(firstTo) || !MatchChoices.Paces.Contains(p.GetString()!))
+                || Text(root, "pace") is not { } pace)
             {
-                return (0, null, bad);
+                return (null, bad);
             }
-            return (firstTo, p.GetString(), null);
+            var fields = root.EnumerateObject().Count();
+            MatchRequest match;
+            if (fields == 2)
+            {
+                match = new MatchRequest(firstTo, pace);
+            }
+            else if (fields == 4 && Text(root, "left") is { } left && Text(root, "right") is { } right)
+            {
+                match = new MatchRequest(firstTo, pace, left, right);
+            }
+            else
+            {
+                return (null, bad);
+            }
+            return MatchChoices.Problem(match) is { } problem ? (null, problem) : (match, null);
         }
         catch (JsonException)
         {
-            return (0, null, bad);
+            return (null, bad);
         }
     }
+
+    private static string? Text(JsonElement root, string name) =>
+        root.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
 }

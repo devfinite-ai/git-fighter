@@ -4,15 +4,19 @@
 // score). Rallies are slowed so every hit time can be read; a backlog plays faster.
 // Fighters are drawn only through the rig interface in fighter-rig.js.
 import { HubConnection } from './signalr-lite.js';
-import { createRig, stageColor } from './fighter-rig.js';
+import { createRig, drawGem, stageColor } from './fighter-rig.js';
 
 const W = 1280, H = 720;
 const TABLE = { x0: 250, x1: 1030, y: 478 };
 const PADDLE = { left: { x: 238, y: 448 }, right: { x: 1042, y: 448 } };
-const FEET = { left: { x: 160, y: 600 }, right: { x: 1120, y: 600 } };
+const FEET = { left: { x: 130, y: 600 }, right: { x: 1150, y: 600 } };
 const GATE_X = { left: 330, right: 950 };
 const GATE_Y = 404;   // where a rally ball's arc crosses GATE_X
 const CENTER = { x: 640, y: 170 };
+const FLOOR = 606;
+const INK = '#1d1030';
+const FAT = "'Arial Black', 'Segoe UI Black', 'Archivo Black', Impact, sans-serif";
+const GEMS = ['#ff4d6d', '#ffd23f', '#52e0ff', '#7dff8a', '#c77dff'];
 
 const canvas = document.getElementById('stage');
 const ctx = canvas.getContext('2d');
@@ -35,7 +39,7 @@ function newView() {
     mode: null, target: 0, ids: { left: null, right: null }, rigs: { left: null, right: null },
     scores: { left: 0, right: 0 }, point: 0, w0: 300, strip: [], status: 'Waiting for a game ...',
     balls: [], gate: null, hits: [], recent: [], labels: [], banner: null, title: null,
-    thinking: { left: false, right: false }, holder: null,
+    thinking: { left: false, right: false }, holder: null, gems: [],
   };
 }
 
@@ -92,7 +96,7 @@ function fastForward(seq) {
     for (const a of plan(match.events.get(match.next))) { a.start && a.start(); a.update && a.update(1); a.end && a.end(); }
     match.next++;
   }
-  view.balls = []; view.labels = []; view.title = null;
+  view.balls = []; view.labels = []; view.gems = []; view.title = null;
 }
 
 // Replay the whole match from the first event at broadcast speed (key R).
@@ -110,6 +114,30 @@ const nameOf = (s) => { const p = players.get(view.ids[s]); return p ? p.name.to
 const colorOf = (s) => { const p = players.get(view.ids[s]); return p ? stageColor(p.color) : '#ccc'; };
 const fmt = (ms) => (ms == null ? '-' : ms >= 1000 ? `${(ms / 1000).toFixed(2)} s` : `${ms} ms`);
 const act = (dur, o = {}) => ({ dur, t: 0, ...o });
+
+// Gems burst out of a fighter who misses, bounce, then fly to whoever won the point.
+function burstGems(s, n = 16) {
+  if (quiet) return;
+  const dir = s === 'left' ? 1 : -1;
+  for (let i = 0; i < n; i++) {
+    view.gems.push({ x: FEET[s].x, y: FEET[s].y - 130, vx: dir * (40 + Math.random() * 330), vy: -260 - Math.random() * 380,
+      r: 9 + Math.random() * 9, color: GEMS[i % GEMS.length], rot: 0, spin: (Math.random() - 0.5) * 8, age: 0, to: null, rest: 0.8 + Math.random() * 0.7 });
+  }
+}
+function moveGems(dt) {
+  for (const g of view.gems) {
+    g.age += dt;
+    if (g.to && g.age > g.rest) {
+      const tx = FEET[g.to].x, ty = FEET[g.to].y - 150, k = Math.min(1, dt * 5);
+      g.x += (tx - g.x) * k; g.y += (ty - g.y) * k;
+      if (Math.hypot(tx - g.x, ty - g.y) < 40) g.age = 99;
+    } else {
+      g.vy += 1300 * dt; g.x += g.vx * dt; g.y += g.vy * dt; g.rot += g.spin * dt;
+      if (g.y > FLOOR - g.r) { g.y = FLOOR - g.r; g.vy *= -0.5; g.vx *= 0.6; g.spin *= 0.4; }
+    }
+  }
+  view.gems = view.gems.filter((g) => g.age < 6);
+}
 
 // A floating caption by a fighter. One per side and slot: a new one replaces the old.
 function label(s, text, color, dy = 0, size = 26, slot = 'main') {
@@ -196,7 +224,7 @@ function plan(e) {
           start() { view.gate = { s, win: e.miss.window_ms, late: true }; view.balls = [{ s, ...from }]; },
           update(p) {
             Object.assign(view.balls[0] || {}, arc(from, past, p, 100));
-            if (!missed && p >= 0.7) { missed = true; fire(s, 'miss'); }
+            if (!missed && p >= 0.7) { missed = true; fire(s, 'miss'); burstGems(s); }
           },
           end() {
             label(s, e.miss.ms == null ? 'NO RETURN' : `LATE ${fmt(e.miss.ms)}`, '#ff6b6b', 0, 30);
@@ -234,6 +262,7 @@ function plan(e) {
         start() {
           view.scores = { ...e.scores };
           view.strip.push(winner);
+          if (winner) for (const g of view.gems) g.to = winner;
           view.gate = null;
           view.status = winner ? `Point ${e.point} to ${nameOf(winner)}: ${e.reason}` : `Point ${e.point} replayed: ${e.reason}`;
           view.title = winner ? { text: `POINT ${nameOf(winner)}`, color: colorOf(winner), small: true } : { text: 'REPLAY', small: true };
@@ -283,47 +312,79 @@ function advance(dt) {
   }
   if (manual && !current && !queue.length && match.next > match.maxSeq) manual = false;   // the replay caught up
   for (const s of ['left', 'right']) view.rigs[s] && view.rigs[s].advance(dt);
+  moveGems(dt);
   for (const l of view.labels) { l.age += dt; l.y -= dt * 18; }
   view.labels = view.labels.filter((l) => l.age < l.ttl);
 }
 
 // ---- Drawing -----------------------------------------------------------------------------
-function text(str, x, y, { size = 20, color = '#ddd', align = 'left', weight = 600, font = 'Segoe UI, system-ui, sans-serif' } = {}) {
+function text(str, x, y, { size = 20, color = '#ddd', align = 'left', weight = 600, font = 'Segoe UI, system-ui, sans-serif', ink = 0 } = {}) {
   ctx.font = `${weight} ${size}px ${font}`;
   ctx.fillStyle = color; ctx.textAlign = align; ctx.textBaseline = 'middle';
+  if (ink) { ctx.strokeStyle = INK; ctx.lineWidth = ink; ctx.lineJoin = 'round'; ctx.strokeText(str, x, y); }
   ctx.fillText(str, x, y);
 }
 
+// The arena never changes, so it is drawn once and kept.
+let arena = null;
 function drawBackground() {
-  const g = ctx.createLinearGradient(0, 0, 0, H);
-  g.addColorStop(0, '#0d1020'); g.addColorStop(0.62, '#161a33'); g.addColorStop(0.62, '#1d1a26'); g.addColorStop(1, '#0c0b10');
-  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-  ctx.strokeStyle = 'rgba(255,255,255,0.04)'; ctx.lineWidth = 1;
-  for (let x = -200; x < W + 200; x += 80) { ctx.beginPath(); ctx.moveTo(640 + (x - 640) * 0.4, 446); ctx.lineTo(x, H); ctx.stroke(); }
+  arena ??= paintArena();
+  ctx.drawImage(arena, 0, 0, W, H);
+}
+function paintArena() {
+  const out = document.createElement('canvas'); out.width = W * 2; out.height = H * 2;
+  const c = out.getContext('2d'); c.scale(2, 2); c.lineJoin = 'round';
+  const sky = c.createLinearGradient(0, 0, 0, 500);
+  sky.addColorStop(0, '#3a1fb0'); sky.addColorStop(0.45, '#b23ad0'); sky.addColorStop(0.8, '#ff8a6b'); sky.addColorStop(1, '#ffd36b');
+  c.fillStyle = sky; c.fillRect(0, 0, W, H);
+  c.fillStyle = 'rgba(255,240,170,0.13)';
+  for (let i = 0; i < 18; i++) { const a = i * Math.PI / 9; c.beginPath(); c.moveTo(640, 400); c.arc(640, 400, 900, a, a + Math.PI / 18); c.fill(); }
+  c.fillStyle = '#ffe98a'; c.beginPath(); c.arc(640, 400, 150, 0, Math.PI * 2); c.fill();
+  // a skyline of server towers, lights on
+  for (const [base, wall, lights, seed] of [[330, '#7a2fb5', '#ffb3e6', 3], [390, '#4b2392', '#7df0ff', 7]]) {
+    for (let x = -20, i = seed; x < W; i++) {
+      const w = 62 + (i * 37) % 48, top = base - (i * 53) % 110 + (Math.abs(x + w / 2 - 640) < 190 ? 90 : 0);
+      c.fillStyle = wall; c.strokeStyle = INK; c.lineWidth = 4; c.beginPath(); c.rect(x, top, w, 520 - top); c.fill(); c.stroke();
+      c.fillStyle = lights;
+      for (let y = top + 16; y < 480; y += 20) if ((i * 7 + y) % 3 > 0.9) c.fillRect(x + 12, y, (i * 11 + y) % (w - 30) + 6, 5);
+      x += w;
+    }
+  }
+  // the floor: big tiles, in perspective
+  c.fillStyle = '#38c6b4'; c.fillRect(0, 486, W, H - 486);
+  c.fillStyle = '#25a597';
+  const at = (n, y) => 640 + n * (60 + (y - 486) * 0.75);
+  for (let r = 0, y = 486, h = 14; y < H; r++, y += h, h *= 1.45) {
+    for (let k = -14; k < 14; k++) {
+      if ((k + r) & 1) continue;
+      c.beginPath(); c.moveTo(at(k, y), y); c.lineTo(at(k + 1, y), y); c.lineTo(at(k + 1, y + h), y + h); c.lineTo(at(k, y + h), y + h); c.fill();
+    }
+  }
+  c.fillStyle = INK; c.fillRect(0, 483, W, 5);
+  return out;
 }
 
 function drawScoreboard() {
   ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(0, 0, W, 104);
   ctx.fillStyle = 'rgba(255,255,255,0.06)'; ctx.fillRect(0, 104, W, 2);
-  if (!view.mode) { text('GIT FIGHTER', W / 2, 52, { size: 38, align: 'center', weight: 800, color: '#eee' }); return; }
+  if (!view.mode) { text('GIT FIGHTER', W / 2, 52, { size: 44, align: 'center', weight: 900, color: '#ffe14d', font: FAT, ink: 12 }); return; }
   for (const s of ['left', 'right']) {
     const p = players.get(view.ids[s]);
     const x = s === 'left' ? 40 : W - 40, al = s === 'left' ? 'left' : 'right';
-    text(nameOf(s), x, 38, { size: 34, weight: 800, color: colorOf(s), align: al });
-    text(p ? `${p.agent}` : '', x, 76, { size: 18, color: '#aaa', align: al });
-    text(String(view.scores[s]), s === 'left' ? 560 : 720, 52, { size: 64, weight: 800, color: '#fff', align: 'center' });
+    text(nameOf(s), x, 38, { size: 34, weight: 800, color: colorOf(s), align: al, font: FAT, ink: 8 });
+    text(p ? `${p.agent}` : '', x, 76, { size: 18, color: '#fff', align: al });
+    text(String(view.scores[s]), s === 'left' ? 560 : 720, 52, { size: 60, weight: 900, color: '#fff', align: 'center', font: FAT, ink: 12 });
   }
   text('-', 640, 50, { size: 44, color: '#777', align: 'center' });
-  text(`${(view.mode || '').toUpperCase()}  |  FIRST TO ${view.target}  |  POINT ${view.point || '-'}`, 640, 94, { size: 14, color: '#9aa', align: 'center', weight: 700 });
+  text(`${(view.mode || '').toUpperCase()}  |  FIRST TO ${view.target}  |  POINT ${view.point || '-'}`, 640, 94, { size: 14, color: '#fff', align: 'center', weight: 700 });
 }
 
 function drawTable() {
-  ctx.fillStyle = '#123d2c'; ctx.fillRect(TABLE.x0, TABLE.y - 8, TABLE.x1 - TABLE.x0, 16);
-  ctx.fillStyle = '#e8e8e8'; ctx.fillRect(TABLE.x0, TABLE.y - 8, TABLE.x1 - TABLE.x0, 3);
-  ctx.fillStyle = '#0b261b'; ctx.fillRect(TABLE.x0, TABLE.y + 8, TABLE.x1 - TABLE.x0, 6);
-  ctx.fillStyle = '#333'; for (const x of [TABLE.x0 + 30, TABLE.x1 - 40]) ctx.fillRect(x, TABLE.y + 14, 10, 120);
-  ctx.fillStyle = '#ccc'; ctx.fillRect(637, TABLE.y - 46, 6, 40);
-  ctx.fillStyle = 'rgba(255,255,255,0.25)'; ctx.fillRect(627, TABLE.y - 46, 26, 3);
+  const box = (x, y, w, h, fill) => { ctx.fillStyle = fill; ctx.strokeStyle = INK; ctx.lineWidth = 5; ctx.lineJoin = 'round'; ctx.beginPath(); ctx.rect(x, y, w, h); ctx.fill(); ctx.stroke(); };
+  for (const x of [TABLE.x0 + 34, TABLE.x1 - 56]) box(x, TABLE.y + 14, 22, 118, '#f09a00');
+  box(TABLE.x0, TABLE.y - 8, TABLE.x1 - TABLE.x0, 26, '#1c62e8');
+  ctx.fillStyle = '#fff'; ctx.fillRect(TABLE.x0 + 3, TABLE.y - 5, TABLE.x1 - TABLE.x0 - 6, 6);
+  box(634, TABLE.y - 50, 12, 42, '#fff');
 }
 
 // The return window: two posts in front of the receiver; the opening is the window, narrowing
@@ -343,16 +404,18 @@ function drawGate() {
   ctx.fillRect(x - 18, cy - open / 2 - 4, 36, 4);                                            // lips of the opening
   ctx.fillRect(x - 18, cy + open / 2, 36, 4);
   ctx.globalAlpha = 0.18; ctx.fillRect(x - 18, cy - open / 2, 36, open); ctx.globalAlpha = 1;
-  text(`window ${fmt(Math.round(g.win))}`, x, cy - half - 16, { size: 16, color: col, align: 'center', weight: 700 });
+  text(`window ${fmt(Math.round(g.win))}`, x, cy - half - 16, { size: 17, color: col, align: 'center', weight: 900, ink: 5 });
 }
+
+function drawGems() { for (const g of view.gems) drawGem(ctx, g.x, g.y, g.r, g.color, g.rot); }
 
 function drawBalls() {
   for (const b of view.balls) {
     ctx.fillStyle = 'rgba(0,0,0,0.3)';
     ctx.beginPath(); ctx.ellipse(b.x, TABLE.y - 10, 9, 3, 0, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#fff6d8';
-    ctx.beginPath(); ctx.arc(b.x, b.y, 10, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = 'rgba(255,190,90,0.7)'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.beginPath(); ctx.arc(b.x, b.y, 12, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = INK; ctx.lineWidth = 3.5; ctx.stroke();
   }
 }
 
@@ -360,11 +423,11 @@ function drawFighters(now) {
   for (const s of ['left', 'right']) {
     const rig = view.rigs[s];
     if (!rig) continue;
-    rig.draw(ctx, { x: FEET[s].x, y: FEET[s].y, scale: 1.25, facing: s === 'left' ? 1 : -1 });
-    text(nameOf(s), FEET[s].x, FEET[s].y + 26, { size: 18, weight: 800, color: colorOf(s), align: 'center' });
+    rig.draw(ctx, { x: FEET[s].x, y: FEET[s].y, scale: 1.75, facing: s === 'left' ? 1 : -1 });
+    text(nameOf(s), FEET[s].x, FEET[s].y + 24, { size: 20, weight: 900, color: colorOf(s), align: 'center', font: FAT, ink: 6 });
     if (view.thinking[s]) {
       const n = 1 + Math.floor(now / 350) % 3;
-      text('.'.repeat(n), FEET[s].x + (s === 'left' ? 60 : -60), FEET[s].y - 230, { size: 40, color: colorOf(s), align: 'center', weight: 800 });
+      text('.'.repeat(n), FEET[s].x + (s === 'left' ? 60 : -60), FEET[s].y - 325, { size: 48, color: colorOf(s), align: 'center', weight: 900, ink: 8 });
     }
   }
 }
@@ -372,14 +435,14 @@ function drawFighters(now) {
 function drawLabels() {
   for (const l of view.labels) {
     ctx.globalAlpha = Math.max(0, 1 - l.age / l.ttl);
-    text(l.text, l.x, l.y, { size: l.size, weight: 800, color: l.color, align: 'center' });
+    text(l.text, l.x, l.y, { size: l.size, weight: 900, color: l.color, align: 'center', font: FAT, ink: 7 });
   }
   ctx.globalAlpha = 1;
 }
 
 // Bottom panel: this point's hits (rally) or the last points' times (race/cli), and the status line.
 function drawPanel() {
-  ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(0, 640, W, 80);
+  ctx.fillStyle = 'rgba(29,16,48,0.72)'; ctx.fillRect(0, 640, W, 80);
   text(view.status, 24, 662, { size: 17, color: '#d8d8d8', weight: 600 });
   // points strip
   let x = 24;
@@ -396,25 +459,25 @@ function drawPanel() {
   if (view.mode === 'rally' && view.hits.length) {
     const rows = view.hits.slice(-7);
     const x0 = 470, y0 = 128;
-    ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(x0 - 10, y0 - 16, 360, 24 + rows.length * 22);
-    text(`POINT ${view.point}  HITS`, x0, y0, { size: 13, color: '#9aa', weight: 800 });
+    ctx.fillStyle = 'rgba(29,16,48,0.78)'; ctx.fillRect(x0 - 10, y0 - 16, 360, 34 + rows.length * 22);
+    text(`POINT ${view.point}  HITS`, x0, y0, { size: 13, color: '#ffe14d', weight: 800 });
     rows.forEach((h, i) => {
       const y = y0 + 22 + i * 22;
-      text(`#${h.hit}`, x0, y, { size: 14, color: '#888' });
+      text(`#${h.hit}`, x0, y, { size: 14, color: '#c8c2dc' });
       text(nameOf(h.s), x0 + 40, y, { size: 14, color: colorOf(h.s), weight: 800 });
       text(fmt(h.ms), x0 + 150, y, { size: 14, color: '#eee', align: 'right' });
       ctx.fillStyle = 'rgba(255,255,255,0.12)'; ctx.fillRect(x0 + 165, y - 5, 120, 10);
       ctx.fillStyle = colorOf(h.s); ctx.fillRect(x0 + 165, y - 5, 120 * Math.min(1, h.ms / Math.max(1, h.win)), 10);
-      text(`/ ${h.win}`, x0 + 340, y, { size: 13, color: '#999', align: 'right' });
+      text(`/ ${h.win}`, x0 + 340, y, { size: 13, color: '#c8c2dc', align: 'right' });
     });
   } else if (view.mode && view.mode !== 'rally' && view.recent.length) {
     const rows = view.recent.slice(-6);
     const x0 = 450, y0 = 128;
-    ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(x0 - 10, y0 - 16, 400, 24 + rows.length * 22);
-    text('LAST POINTS', x0, y0, { size: 13, color: '#9aa', weight: 800 });
+    ctx.fillStyle = 'rgba(29,16,48,0.78)'; ctx.fillRect(x0 - 10, y0 - 16, 400, 34 + rows.length * 22);
+    text('LAST POINTS', x0, y0, { size: 13, color: '#ffe14d', weight: 800 });
     rows.forEach((r, i) => {
       const y = y0 + 22 + i * 22;
-      text(`P${r.point}`, x0, y, { size: 14, color: '#888' });
+      text(`P${r.point}`, x0, y, { size: 14, color: '#c8c2dc' });
       text(fmt(r.ms.left), x0 + 140, y, { size: 14, color: colorOf('left'), align: 'right', weight: r.winner === 'left' ? 800 : 400 });
       text(fmt(r.ms.right), x0 + 260, y, { size: 14, color: colorOf('right'), align: 'right', weight: r.winner === 'right' ? 800 : 400 });
       text(r.winner ? nameOf(r.winner) : 'replay', x0 + 380, y, { size: 14, color: r.winner ? colorOf(r.winner) : '#999', align: 'right', weight: 800 });
@@ -426,18 +489,18 @@ function drawOverlays() {
   const t = view.title;
   if (t) {
     // Small captions (a point won) sit under the table, clear of the hit list.
-    ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(0, t.small ? 520 : 220, W, t.small ? 76 : 150);
-    text(t.text, W / 2, t.small ? 558 : 280, { size: t.small ? 44 : 72, weight: 900, color: t.color || '#fff', align: 'center' });
-    if (t.sub) text(t.sub, W / 2, 340, { size: 20, color: '#bbb', align: 'center' });
+    if (!t.small) { ctx.fillStyle = 'rgba(29,16,48,0.6)'; ctx.fillRect(0, 112, W, 140); }   // above the fighters' heads
+    text(t.text, W / 2, t.small ? 558 : 170, { size: t.small ? 44 : 72, weight: 900, color: t.color || '#ffe14d', align: 'center', font: FAT, ink: t.small ? 11 : 18 });
+    if (t.sub) text(t.sub, W / 2, 228, { size: 20, color: '#fff', align: 'center', weight: 800 });
   }
   const b = view.banner;
   if (b) {
-    ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(0, 210, W, 170);
-    ctx.fillStyle = b.color; ctx.fillRect(0, 210, W, 4); ctx.fillRect(0, 376, W, 4);
-    text(b.text, W / 2, 275, { size: 84, weight: 900, color: b.color, align: 'center' });
-    text(b.sub, W / 2, 345, { size: 24, color: '#ddd', align: 'center' });
+    ctx.fillStyle = 'rgba(29,16,48,0.7)'; ctx.fillRect(0, 112, W, 146);
+    ctx.fillStyle = b.color; ctx.fillRect(0, 112, W, 4); ctx.fillRect(0, 254, W, 4);
+    text(b.text, W / 2, 170, { size: 76, weight: 900, color: b.color, align: 'center', font: FAT, ink: 18 });
+    text(b.sub, W / 2, 230, { size: 24, color: '#fff', align: 'center' });
   }
-  if (!view.mode) text('Waiting for a game. Press S (Settings) or run gitfighter.ps1; it appears here.', W / 2, 330, { size: 22, color: '#99a', align: 'center' });
+  if (!view.mode) text('Waiting for a game. Press S (Settings) or run gitfighter.ps1; it appears here.', W / 2, 330, { size: 22, color: '#fff', align: 'center', weight: 800, ink: 6 });
 }
 
 function fit() {
@@ -456,7 +519,7 @@ function frame(now) {
   ctx.fillStyle = '#000'; ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.setTransform(s, 0, 0, s, (canvas.width - W * s) / 2, (canvas.height - H * s) / 2);
   ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.clip();
-  drawBackground(); drawScoreboard(); drawTable(); drawGate(); drawFighters(now); drawBalls(); drawLabels(); drawPanel(); drawOverlays();
+  drawBackground(); drawScoreboard(); drawTable(); drawGate(); drawFighters(now); drawGems(); drawBalls(); drawLabels(); drawPanel(); drawOverlays();
   ctx.restore();
   requestAnimationFrame(frame);
 }

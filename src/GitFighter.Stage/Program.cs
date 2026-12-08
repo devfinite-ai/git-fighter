@@ -3,7 +3,7 @@
 //   dotnet run --project src/GitFighter.Stage -- [--game <name>] [--lan true] [--port 5121]
 // The outbox comes from gitfighter.config.json (or --outbox). Localhost only unless --lan true.
 // No auth, secrets or tokens: it reads game events and player display fields, and on Linux
-// (localhost only) can start and stop one Zip v Bolt match from the settings menu.
+// (localhost only) can start and stop one match from the settings menu.
 using GitFighter.Stage;
 using Microsoft.Extensions.FileProviders;
 
@@ -20,7 +20,7 @@ builder.Services.AddSingleton(sp =>
     return new MatchState(o.RunsDir, o.Game);
 });
 builder.Services.AddHostedService<MatchFeed>();
-// Starts and stops a Zip v Bolt match from the settings menu; ends it when the server stops.
+// Starts and stops a match from the settings menu; ends it when the server stops.
 builder.Services.AddSingleton(sp => new MatchRunner(
     sp.GetRequiredService<StageOptions>(), sp.GetRequiredService<MatchState>(), sp.GetRequiredService<ILogger<MatchRunner>>()));
 builder.Services.AddHostedService(sp => sp.GetRequiredService<MatchRunner>());

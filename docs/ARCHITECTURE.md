@@ -43,14 +43,15 @@ No script computes the outbox from its own location.
 | `cli.env` | environment for that CLI, set in Git Fighter's own processes only |
 | `cli.auth` | sign-in check: `args` to run and how to read it (`exit0` or `json:<field>`) |
 | `cli.signIn` | arguments for `-SignIn <id>` (empty = run the CLI interactively) |
-| `stage.riv`, `stage.artboard`, `stage.stateMachine` | the stage: a Rive file in the player's folder (empty today = the placeholder drawn in code), its artboard and state machine |
+| `stage.riv`, `stage.artboard`, `stage.stateMachine` | the stage: a Rive file in the player's folder (empty today = the chibi fighter drawn in code), its artboard and state machine |
 
 Adding a player = a new folder with `player.json` and `fighter.txt`. It appears on the start
 screen's CLI player pairs once `enabled` is true and its `cli` block is filled in. Bolt (Grok)
 plays through its own watcher instead of a CLI.
 
-Limit: local games are always Zip (CODEX) v Yoyo (CLAUDE). The bash referees and Codex's own
-watcher (Codex's code, in Codex's worktree) use those file tags.
+Limit: local games on Windows are always Zip (CODEX) v Yoyo (CLAUDE). The bash referees and Codex's own
+watcher (Codex's code, in Codex's worktree) use those file tags. On Linux,
+`demos/codex-vs-grok/match.sh` seats any two of Zip, Bolt, Yoyo, Michael and Ashley.
 
 ## Transports (`transports/<name>/transport.ps1`)
 
@@ -114,7 +115,7 @@ referees --append--> runs/<game>/events.jsonl --tail--> GitFighter.Stage (bridge
   last point; R replays the whole match.
 - **Fighters** (`fighter-rig.js`) are drawn only through a rig interface that mirrors a Rive
   state machine: triggers `serve`, `swing`, `miss`, `win`, `lose` and number `speed`, plus
-  `advance(dt)` and `draw(ctx, box)`. `createRig(player)` returns the placeholder drawn in
+  `advance(dt)` and `draw(ctx, box)`. `createRig(player)` returns the chibi fighter drawn in
   code; step 4 returns a Rive rig when `player.json` names a `stage.riv` file, using its
   `stage.artboard` and `stage.stateMachine`.
 - **Launcher**: `-View terminal|stage|both` (default terminal). `stage` and `both` start the

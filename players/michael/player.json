@@ -1,0 +1,14 @@
+{
+  "id": "michael",
+  "name": "Michael",
+  "agent": "Human",
+  "color": "Blue",
+  "dimColor": "DarkBlue",
+  "beep": 600,
+  "winBeep": 800,
+  "enabled": false,
+  "order": 4,
+  "notes": "Linux matches only (demos/codex-vs-grok/match.sh, played by returner.py), so not enabled for the Windows launcher.",
+  "card": ["plays: on Linux, from the stage", "style: curls first, questions later", "color: blue"],
+  "stage": { "riv": "", "artboard": "Michael", "stateMachine": "Fighter" }
+}

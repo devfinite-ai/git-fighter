@@ -1,0 +1,14 @@
+{
+  "id": "ashley",
+  "name": "Ashley",
+  "agent": "Human",
+  "color": "Red",
+  "dimColor": "DarkRed",
+  "beep": 700,
+  "winBeep": 900,
+  "enabled": false,
+  "order": 5,
+  "notes": "Linux matches only (demos/codex-vs-grok/match.sh, played by returner.py), so not enabled for the Windows launcher.",
+  "card": ["plays: on Linux, from the stage", "style: grace, then a gem shower", "color: red"],
+  "stage": { "riv": "", "artboard": "Ashley", "stateMachine": "Fighter" }
+}

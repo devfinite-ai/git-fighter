@@ -8,126 +8,145 @@
     html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
     canvas { display: block; width: 100vw; height: 100vh; }
 
-    /* Settings menu: the stage's night-blue panels, heavy captions, Zip magenta and Bolt yellow. */
-    :root { --ink: #e8e8f0; --dim: #9aa0b8; --panel: #11142a; --edge: #2a2f55; --zip: #e04cf5; --bolt: #ffd23f; --bad: #ff6b6b; --ok: #7ad69a; }
-    .gf { font-family: 'Segoe UI', system-ui, sans-serif; color: var(--ink); }
-    :where(.gf) button { font: inherit; cursor: pointer; }   /* :where keeps it below .go, .stop and .close */
-    .gf button, .seg label { -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
-    .gf :focus-visible { outline: 3px solid var(--bolt); outline-offset: 2px; }
+    /* Settings menu: a full-screen arcade fighter select. settings.js draws the fighters. */
+    :root { --ink: #1d1030; --zip: #e04cf5; --bolt: #ffd23f; --yoyo: #3ddc84; --michael: #4d8dff; --ashley: #ff5a5a;
+      --fat: 'Arial Black', 'Segoe UI Black', 'Archivo Black', Impact, sans-serif; }
+    .gf { font-family: 'Segoe UI', system-ui, sans-serif; color: #fff; }
+    .gf button, .seg label { font-family: inherit; cursor: pointer; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+    .gf :focus-visible { outline: 4px solid #fff; outline-offset: 2px; }
     #open-settings {
       position: fixed; bottom: max(8px, env(safe-area-inset-bottom)); right: max(8px, env(safe-area-inset-right)); z-index: 5;
-      min-height: 44px; padding: 0 16px; border-radius: 8px; border: 2px solid var(--edge);
-      background: rgba(13, 16, 32, 0.85); color: var(--ink); font-weight: 800; letter-spacing: 0.08em; font-size: 14px;
+      display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px; border-radius: 12px; border: 3px solid var(--ink);
+      background: #ffd23f; color: var(--ink); font-weight: 900; letter-spacing: 0.06em; font-size: 14px; box-shadow: 0 4px 0 var(--ink);
     }
-    #open-settings { display: inline-flex; align-items: center; gap: 8px; }
     #open-settings svg { flex: none; }
-    #open-settings:hover { border-color: var(--zip); }
-    #open-settings .key { color: var(--dim); font-weight: 600; margin-left: 6px; }
-    #open-settings .live { display: none; width: 9px; height: 9px; border-radius: 50%; background: var(--ok); }
+    #open-settings .live { display: none; width: 10px; height: 10px; border-radius: 50%; background: #12a150; border: 2px solid var(--ink); }
     #open-settings.running .live { display: inline-block; }
-    /* Small or short windows: a 44 px icon button in the corner, clear of Bolt's name and the match id. */
+    /* Small or short windows: a 44 px icon button in the corner, clear of the right fighter's name. */
     @media (max-width: 1099px), (max-height: 619px) {
-      #open-settings { width: 44px; padding: 0; justify-content: center; position: fixed; }
+      #open-settings { width: 44px; padding: 0; justify-content: center; }
       #open-settings .text { display: none; }
-      #open-settings .live { position: absolute; top: 5px; right: 5px; }
+      #open-settings .live { position: absolute; top: 3px; right: 3px; }
     }
 
     dialog#settings {
-      box-sizing: border-box; width: min(440px, calc(100vw - 20px)); max-height: calc(100dvh - 20px); overflow: auto;
-      padding: 0; border: 2px solid var(--edge); border-radius: 12px; background: var(--panel); color: var(--ink);
-      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6);
+      box-sizing: border-box; width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; border: 0; overflow: auto; color: #fff;
+      padding: max(8px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+      background:
+        radial-gradient(circle, rgba(255,255,255,0.14) 2px, transparent 2.5px) 0 0 / 16px 16px,
+        radial-gradient(circle at 50% 40%, rgba(255,240,160,0.55), transparent 45%),
+        repeating-conic-gradient(from 0deg at 50% 40%, #7b35e0 0 12deg, #5f22c4 12deg 24deg);
     }
-    dialog#settings::backdrop { background: rgba(0, 0, 0, 0.6); }
-    .bar { height: 4px; background: linear-gradient(90deg, var(--zip) 50%, var(--bolt) 50%); }
-    .body { padding: 18px 20px 20px; }
-    header.head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-    h2 { margin: 0; font-size: 22px; font-weight: 900; letter-spacing: 0.06em; }
-    .close { min-width: 44px; min-height: 44px; border-radius: 8px; border: 2px solid var(--edge); background: transparent; color: var(--ink); font-weight: 800; font-size: 18px; }
-    .close:hover { border-color: var(--ink); }
-    .versus { margin: 10px 0 16px; font-size: 15px; font-weight: 800; letter-spacing: 0.04em; overflow-wrap: anywhere; }
-    .versus .zip { color: var(--zip); } .versus .bolt { color: var(--bolt); } .versus .vs { color: var(--dim); margin: 0 6px; }
-    fieldset { border: 0; margin: 0 0 16px; padding: 0; min-width: 0; }
-    legend { padding: 0; margin-bottom: 8px; font-size: 12px; font-weight: 800; letter-spacing: 0.12em; color: var(--dim); text-transform: uppercase; }
-    .seg { display: flex; flex-wrap: wrap; gap: 8px; }
-    .seg label { flex: 1 1 0; min-width: 72px; position: relative; }
+    dialog#settings[open] { display: flex; }
+    .select { margin: auto; width: 100%; max-width: 900px; height: 100%; max-height: 760px; display: flex; flex-direction: column; gap: 10px; }
+    .head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .gf h2, .gf .tag b, .gf .vs, .gf .go, .gf .stop { font-family: var(--fat); }
+    h2 { margin: 0; flex: 1; text-align: center; padding-left: 54px; font-size: clamp(17px, 5vw, 42px); line-height: 1.1; color: #ffe14d;
+      -webkit-text-stroke: 8px var(--ink); paint-order: stroke fill; text-shadow: 0 5px 0 var(--ink); }
+    .close { flex: none; width: 44px; height: 44px; border-radius: 12px; border: 3px solid var(--ink); background: #fff; color: var(--ink); font-weight: 900; font-size: 18px; box-shadow: 0 3px 0 var(--ink); }
+    .msg { margin: 0; min-height: 1.35em; text-align: center; font-size: 14px; font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; text-shadow: 0 1px 2px var(--ink), 0 0 4px var(--ink); }
+    .msg.bad { align-self: center; padding: 6px 14px; border-radius: 10px; background: #b3122f; text-shadow: none; }
+    .why { margin: auto; max-width: 560px; padding: 16px 20px; border-radius: 10px; background: var(--ink); font-weight: 600; line-height: 1.45; overflow-wrap: anywhere; }
+    #choices { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; gap: 14px; }
+
+    /* The two big fighters. Tap one to choose for that side. */
+    .ring { flex: 1 1 0; min-height: 150px; max-height: calc(54vw + 60px); display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; }
+    .corner { position: relative; height: 100%; min-width: 0; padding: 0; border: 0; border-radius: 18px; background: none; color: #fff; }
+    .corner canvas { position: absolute; top: 0; left: 0; width: 100%; height: calc(100% - 34px); }
+    .corner .tag { position: absolute; bottom: 4px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; white-space: nowrap; max-width: 100%; box-sizing: border-box;
+      padding: 3px 14px 3px 4px; border: 3px solid var(--ink); border-radius: 999px; background: var(--c); color: var(--ink); box-shadow: 0 4px 0 var(--ink); }
+    .tag i { font: 900 13px/1 var(--fat); color: #fff; background: var(--ink); padding: 7px 8px; border-radius: 999px; }
+    .tag b { font-size: clamp(14px, 3.6vw, 22px); font-weight: 900; line-height: 1.2; text-transform: uppercase; }
+    .corner.active .tag { outline: 4px solid #fff; animation: pulse 0.9s ease-in-out infinite alternate; }
+    @keyframes pulse { to { outline-color: transparent; } }
+    .vs { font-size: clamp(30px, 8vw, 72px); color: #ff4d4d; transform: rotate(-8deg); -webkit-text-stroke: 10px #fff; paint-order: stroke fill; filter: drop-shadow(0 4px 0 var(--ink)); }
+
+    .roster { display: grid; grid-template-columns: repeat(5, minmax(0, 104px)); justify-content: center; gap: clamp(7px, 1.6vw, 14px); }
+    .tile { position: relative; min-width: 0; aspect-ratio: 1; padding: 0; border: 4px solid var(--ink); border-radius: 14px; background: linear-gradient(#fff 0 8%, var(--c) 60%); box-shadow: 0 5px 0 var(--ink); }
+    .tile canvas { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 9px; }
+    .tile:hover:not(:disabled) { transform: translateY(-3px); }
+    .tile.p1, .tile.p2 { box-shadow: 0 0 0 4px #fff, 0 7px 0 3px var(--ink); }
+    .tile.p1::before, .tile.p2::before { content: '1P'; position: absolute; z-index: 1; top: -12px; left: -6px; padding: 3px 6px; border: 2px solid #fff; border-radius: 8px; background: #e8203f; color: #fff; font: 900 12px/1 var(--fat); }
+    .tile.p2::before { content: '2P'; left: auto; right: -6px; background: #1c62e8; }
+    .gf .tile:disabled, .gf .corner:disabled { cursor: default; }
+    .tile:disabled:not(.p1):not(.p2) { filter: saturate(0.3) brightness(0.7); }
+
+    .bottom { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: center; gap: 10px 16px; padding-bottom: 6px; }
+    fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+    legend { padding: 0; margin: 0 auto 5px; font-size: 12px; font-weight: 900; letter-spacing: 0.06em; text-transform: uppercase; text-shadow: 0 1px 2px var(--ink), 0 0 4px var(--ink); }
+    .seg { display: flex; justify-content: center; width: fit-content; margin: 0 auto; border: 3px solid var(--ink); border-radius: 14px; overflow: hidden; background: #fff; box-shadow: 0 4px 0 var(--ink); }
+    .seg label { position: relative; }
     .seg input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
-    .seg span {
-      display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 48px; padding: 4px 8px; box-sizing: border-box;
-      border: 2px solid var(--edge); border-radius: 8px; background: #0d1020; font-weight: 800; font-size: 18px; text-align: center;
-    }
-    .seg span small { font-size: 12px; font-weight: 600; color: var(--dim); }
-    .seg input:checked + span { border-color: var(--bolt); background: #1d1a33; box-shadow: inset 0 0 0 1px var(--bolt); }
-    .seg input:focus-visible + span { outline: 3px solid var(--bolt); outline-offset: 2px; }
-    .seg input:disabled + span { opacity: 0.5; }
-    .actions { display: flex; flex-wrap: wrap; gap: 10px; }
-    .go, .stop { flex: 1 1 160px; min-height: 52px; border-radius: 8px; font-weight: 900; font-size: 17px; letter-spacing: 0.08em; text-transform: uppercase; }
-    .go { border: 0; color: #111; background: linear-gradient(90deg, var(--zip), var(--bolt)); }
-    .stop { border: 2px solid var(--bad); background: transparent; color: var(--bad); }
-    .go:disabled, .stop:disabled { opacity: 0.5; cursor: wait; }
-    .msg { margin: 8px 0 0; min-height: 1.3em; font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; }
-    .msg.bad { color: var(--bad); } .msg.good { color: var(--ok); }
-    .why { margin: 0 0 4px; padding: 12px 14px; border-left: 4px solid var(--bolt); background: #0d1020; font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
-    .hint { margin: 14px 0 0; font-size: 12px; color: var(--dim); }
+    .seg span { display: grid; place-items: center; min-width: 46px; min-height: 44px; padding: 0 10px; box-sizing: border-box; color: var(--ink); font-weight: 900; font-size: 16px; }
+    .seg input:checked + span { background: #ffd23f; box-shadow: inset 0 -5px 0 #f09a00; }
+    .seg input:focus-visible + span { outline: 4px solid #7b35e0; outline-offset: -5px; }
+    .seg input:disabled + span { opacity: 0.55; }
+    .go, .stop { min-width: 190px; min-height: 54px; padding: 0 22px; border: 4px solid var(--ink); border-radius: 16px; color: #fff; font-size: 24px; background: linear-gradient(#ff8a3d, #f0203f); box-shadow: 0 6px 0 var(--ink);
+      -webkit-text-stroke: 5px var(--ink); paint-order: stroke fill; }
+    .stop { background: linear-gradient(#8f93ad, #555a78); }
+    .go:active, .stop:active { transform: translateY(4px); box-shadow: 0 2px 0 var(--ink); }
+    .gf .go:disabled, .gf .stop:disabled { opacity: 0.6; cursor: wait; }
+    @media (max-width: 620px) { .go, .stop { flex: 1 0 100%; } .seg span { padding: 0 8px; min-width: 40px; } .bottom { column-gap: 10px; } }
     @media (max-height: 500px) {
-      dialog#settings { width: min(640px, calc(100vw - 20px)); }
-      .body { padding: 10px 14px 12px; }
-      h2 { font-size: 18px; }
-      .versus, .hint { display: none; }
-      .msg { margin: 2px 0 8px; }
-      #choices { display: grid; grid-template-columns: 3fr 2fr; column-gap: 14px; }
-      #choices .actions { grid-column: 1 / -1; }
-      fieldset { margin-bottom: 10px; }
-      legend { margin-bottom: 6px; }
-      .seg span { min-height: 44px; }
-      .go, .stop { min-height: 46px; }
+      .select { gap: 4px; } #choices { gap: 10px; }
+      h2 { font-size: 20px; }
+      .ring { min-height: 96px; } .tag b { font-size: 15px; }
+      .roster { grid-template-columns: repeat(5, 62px); gap: 12px; }
+      .bottom { flex-wrap: nowrap; align-items: center; }
+      legend { display: none; }
+      .go, .stop { flex: none; min-width: 150px; min-height: 48px; font-size: 20px; padding: 0 14px; }
     }
+    @media (prefers-reduced-motion: reduce) { .corner.active .tag { animation: none; } }
     [hidden] { display: none !important; }
   </style>
 </head>
 <body>
-  <!-- Git Fighter stage: drawn by stage.js from the bridge's events. Keys: S opens the settings
-       menu (start a Zip v Bolt match), R replays the match from the start, F toggles full screen. -->
+  <!-- Git Fighter stage: drawn by stage.js from the bridge's events. Keys: S opens the fighter
+       select (it also opens by itself when no match is on), R replays the match from the start,
+       F toggles full screen. -->
   <canvas id="stage"></canvas>
 
   <button id="open-settings" class="gf" type="button" aria-haspopup="dialog" aria-controls="settings" aria-label="Settings" title="Settings (S)">
     <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
-      <path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2.5" fill="#0d1020"/><circle cx="15" cy="12" r="2.5" fill="#0d1020"/><circle cx="8" cy="18" r="2.5" fill="#0d1020"/>
-    </svg><span class="text">SETTINGS<span class="key" aria-hidden="true">S</span></span><span class="live" aria-hidden="true"></span></button>
+      <path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2.5" fill="#ffd23f"/><circle cx="15" cy="12" r="2.5" fill="#ffd23f"/><circle cx="8" cy="18" r="2.5" fill="#ffd23f"/>
+    </svg><span class="text">SETTINGS</span><span class="live" aria-hidden="true"></span></button>
 
   <dialog id="settings" class="gf" aria-labelledby="settings-title">
-    <div class="bar"></div>
-    <div class="body">
+    <div class="select">
       <header class="head">
-        <h2 id="settings-title">SETTINGS</h2>
+        <h2 id="settings-title">SELECT YOUR FIGHTER</h2>
         <button class="close" type="button" id="close-settings" aria-label="Close settings">&#x2715;</button>
       </header>
       <p class="msg" id="msg" role="status" aria-live="polite"></p>
-      <p class="versus"><span class="zip">ZIP (CODEX)</span><span class="vs">vs</span><span class="bolt">BOLT (GROK)</span></p>
-
       <p class="why" id="why" hidden></p>
 
       <form id="choices">
-        <fieldset id="first-to">
-          <legend>First to (win by 2)</legend>
-          <div class="seg">
-            <label><input type="radio" name="firstTo" value="3"><span>3</span></label>
-            <label><input type="radio" name="firstTo" value="5" checked><span>5</span></label>
-            <label><input type="radio" name="firstTo" value="11"><span>11</span></label>
-          </div>
-        </fieldset>
-        <fieldset id="pace">
-          <legend>Pace</legend>
-          <div class="seg">
-            <label><input type="radio" name="pace" value="normal" checked><span>Normal<small>3 s between points</small></span></label>
-            <label><input type="radio" name="pace" value="fast"><span>Fast<small>1 s between points</small></span></label>
-          </div>
-        </fieldset>
-        <div class="actions">
-          <button class="go" type="submit" id="start">Start match</button>
-          <button class="stop" type="button" id="stop" hidden>Stop match</button>
+        <div class="ring">
+          <button class="corner" type="button" id="left"><canvas aria-hidden="true"></canvas><span class="tag"><i>1P</i><b></b></span></button>
+          <span class="vs" aria-hidden="true">VS</span>
+          <button class="corner" type="button" id="right"><canvas aria-hidden="true"></canvas><span class="tag"><i>2P</i><b></b></span></button>
+        </div>
+        <div class="roster" id="roster" role="group" aria-label="Fighters"></div>
+        <div class="bottom">
+          <fieldset>
+            <legend>First to (win by 2)</legend>
+            <div class="seg">
+              <label><input type="radio" name="firstTo" value="3" aria-label="First to 3"><span>3</span></label>
+              <label><input type="radio" name="firstTo" value="5" aria-label="First to 5" checked><span>5</span></label>
+              <label><input type="radio" name="firstTo" value="11" aria-label="First to 11"><span>11</span></label>
+            </div>
+          </fieldset>
+          <fieldset>
+            <legend>Pace</legend>
+            <div class="seg">
+              <label title="3 s between points"><input type="radio" name="pace" value="normal" checked><span>Normal</span></label>
+              <label title="1 s between points"><input type="radio" name="pace" value="fast"><span>Fast</span></label>
+            </div>
+          </fieldset>
+          <button class="go" type="submit" id="start">FIGHT!</button>
+          <button class="stop" type="button" id="stop" hidden>STOP</button>
         </div>
       </form>
-      <p class="hint">Esc closes. The stage shows the match by itself.</p>
     </div>
   </dialog>
 

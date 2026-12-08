@@ -4,11 +4,34 @@ using System.Text.Json;
 
 namespace GitFighter.Stage;
 
+/// <summary>One match to play: two different fighters, first to, and pace.</summary>
+public sealed record MatchRequest(int FirstTo, string Pace, string Left = "zip", string Right = "bolt");
+
 /// <summary>The fixed choices the settings menu may send. Nothing else is accepted.</summary>
 public static class MatchChoices
 {
     public static readonly IReadOnlyList<int> FirstTo = [3, 5, 11];
     public static readonly IReadOnlyList<string> Paces = ["normal", "fast"];
+
+    /// <summary>Fighters that demos/codex-vs-grok/match.sh can seat, and how the menu names them.</summary>
+    public static readonly IReadOnlyDictionary<string, string> Fighters = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        ["zip"] = "Zip (Codex)",
+        ["bolt"] = "Bolt (Grok)",
+        ["yoyo"] = "Yoyo (Claude)",
+        ["michael"] = "Michael",
+        ["ashley"] = "Ashley",
+    };
+
+    /// <summary>What is wrong with a request, or null when it may be played.</summary>
+    public static string? Problem(MatchRequest m)
+    {
+        ArgumentNullException.ThrowIfNull(m);
+        return !FirstTo.Contains(m.FirstTo) || !Paces.Contains(m.Pace) ? "Choose first to 3, 5 or 11, and pace normal or fast."
+            : !Fighters.ContainsKey(m.Left) || !Fighters.ContainsKey(m.Right) ? "Choose the fighters from zip, bolt, yoyo, michael and ashley."
+            : string.Equals(m.Left, m.Right, StringComparison.Ordinal) ? "Choose two different fighters."
+            : null;
+    }
 
     /// <summary>Seconds between points (the referee's GAP): Normal is the referee's own default.</summary>
     public static string GapFor(string pace) => pace == "fast" ? "1" : "3";
@@ -22,6 +45,8 @@ public sealed record ControlStatus(
     string? Game,
     int? FirstTo,
     string? Pace,
+    string? Left,
+    string? Right,
     DateTime? StartedUtc,
     string? LastResult);
 
@@ -29,7 +54,7 @@ public sealed record ControlStatus(
 public sealed record ControlResult(int Status, string Message, ControlStatus State);
 
 /// <summary>
-/// Starts and stops one Zip (Codex) v Bolt (Grok) match: demos/codex-vs-grok/match.sh, run with
+/// Starts and stops one match between two of the fighters: demos/codex-vs-grok/match.sh, run with
 /// bash and fixed arguments only (no shell string is ever built). One match at a time. Stop, and
 /// shutting the server down, end the whole process tree this server started (the referee and
 /// both players) and write a final "stopped" event so the stage shows the end.
@@ -48,8 +73,7 @@ public sealed partial class MatchRunner : IHostedService, IDisposable
     private Process? _proc;
     private bool _starting;
     private string? _game;
-    private int? _firstTo;
-    private string? _pace;
+    private MatchRequest? _match;
     private DateTime? _started;
     private string? _lastResult;
     private bool _stopRequested;
@@ -70,7 +94,7 @@ public sealed partial class MatchRunner : IHostedService, IDisposable
     /// <summary>Why matches cannot be started from this server, or null when they can.</summary>
     public string? UnavailableReason =>
         _options.Lan ? "This stage is open to the network (lan is on), so it cannot start matches. Run it without --lan to start matches from here."
-        : !_isLinux ? "Matches can only be started from the stage on Linux: the Zip v Bolt match script needs bash and python3. On Windows, start one with gitfighter.ps1."
+        : !_isLinux ? "Matches can only be started from the stage on Linux: the match script needs bash and python3. On Windows, start one with gitfighter.ps1."
         : !File.Exists(_script) ? $"The match script is missing: {_script}"
         : null;
 
@@ -80,19 +104,21 @@ public sealed partial class MatchRunner : IHostedService, IDisposable
         {
             var running = _proc is not null || _starting;
             return new ControlStatus(UnavailableReason is null, UnavailableReason, running,
-                running ? _game : null, running ? _firstTo : null, running ? _pace : null, running ? _started : null, _lastResult);
+                running ? _game : null, running ? _match?.FirstTo : null, running ? _match?.Pace : null,
+                running ? _match?.Left : null, running ? _match?.Right : null, running ? _started : null, _lastResult);
         }
     }
 
-    public async Task<ControlResult> StartAsync(int firstTo, string pace)
+    public async Task<ControlResult> StartAsync(MatchRequest match)
     {
+        ArgumentNullException.ThrowIfNull(match);
         if (UnavailableReason is { } why)
         {
             return new ControlResult(StatusCodes.Status403Forbidden, why, Status());
         }
-        if (!MatchChoices.FirstTo.Contains(firstTo) || !MatchChoices.Paces.Contains(pace))
+        if (MatchChoices.Problem(match) is { } problem)
         {
-            return new ControlResult(StatusCodes.Status400BadRequest, "First to must be 3, 5 or 11, and pace normal or fast.", Status());
+            return new ControlResult(StatusCodes.Status400BadRequest, problem, Status());
         }
 
         Process proc;
@@ -112,8 +138,7 @@ public sealed partial class MatchRunner : IHostedService, IDisposable
                 game = string.Create(CultureInfo.InvariantCulture, $"{stem}-{n}");
             }
             _game = game;
-            _firstTo = firstTo;
-            _pace = pace;
+            _match = match;
             _started = DateTime.UtcNow;
             _stopRequested = false;
             _output.Clear();
@@ -130,14 +155,16 @@ public sealed partial class MatchRunner : IHostedService, IDisposable
                 WorkingDirectory = _options.RepoRoot,
             };
             psi.ArgumentList.Add(_script);
-            psi.ArgumentList.Add(firstTo.ToString(CultureInfo.InvariantCulture));
+            psi.ArgumentList.Add(match.FirstTo.ToString(CultureInfo.InvariantCulture));
+            psi.ArgumentList.Add(match.Left);
+            psi.ArgumentList.Add(match.Right);
             foreach (var k in new[] { "WIN0", "SHRINK", "PAUSE", "MAXHITS", "SHRINK_MIN", "SHRINK_MAX", "TARGET", "SOUND" })
             {
                 psi.Environment.Remove(k);
             }
             psi.Environment["OUTBOX"] = _options.Outbox;
             psi.Environment["G"] = game;
-            psi.Environment["GAP"] = MatchChoices.GapFor(pace);
+            psi.Environment["GAP"] = MatchChoices.GapFor(match.Pace);
 
             proc = new Process { StartInfo = psi, EnableRaisingEvents = true };
             proc.OutputDataReceived += (_, e) => Keep(e.Data);
@@ -166,7 +193,7 @@ public sealed partial class MatchRunner : IHostedService, IDisposable
         {
             OnExited(proc);   // it ended before Exited could find it recorded
         }
-        LogStarted(_log, game, firstTo, pace, proc.Id);
+        LogStarted(_log, game, match.Left, match.Right, match.FirstTo, match.Pace, proc.Id);
 
         // Wait for the referee's first event, or for the script to give up early. Not cancellable:
         // a caller that leaves must never leave the runner stuck in "starting".
@@ -196,7 +223,8 @@ public sealed partial class MatchRunner : IHostedService, IDisposable
                     _state.Release(game);   // it already ended (OnExited ran first): show it, then let go
                 }
             }
-            return new ControlResult(StatusCodes.Status200OK, $"Match on: Zip (Codex) v Bolt (Grok), first to {firstTo}, {pace} pace.", Status());
+            return new ControlResult(StatusCodes.Status200OK,
+                $"Match on: {MatchChoices.Fighters[match.Left]} v {MatchChoices.Fighters[match.Right]}, first to {match.FirstTo}, {match.Pace} pace.", Status());
         }
 
         // It never got going: end whatever is left and report why.
@@ -205,7 +233,17 @@ public sealed partial class MatchRunner : IHostedService, IDisposable
             _proc = null;
         }
         Kill(proc);
-        proc.WaitForExit(2000);
+        using (var cts = new CancellationTokenSource(2000))
+        {
+            try
+            {
+                await proc.WaitForExitAsync(cts.Token).ConfigureAwait(false);   // unlike WaitForExit(ms), also waits for its last output
+            }
+            catch (OperationCanceledException)
+            {
+                // still going: report what there is
+            }
+        }
         lock (_lock)
         {
             var tail = string.Join(" | ", _output.TakeLast(4));
@@ -331,7 +369,8 @@ public sealed partial class MatchRunner : IHostedService, IDisposable
     {
         var running = _proc is not null || _starting;
         return new ControlStatus(UnavailableReason is null, UnavailableReason, running,
-            running ? _game : null, running ? _firstTo : null, running ? _pace : null, running ? _started : null, _lastResult);
+            running ? _game : null, running ? _match?.FirstTo : null, running ? _match?.Pace : null,
+                running ? _match?.Left : null, running ? _match?.Right : null, running ? _started : null, _lastResult);
     }
 
     private void Keep(string? line)
@@ -409,8 +448,8 @@ public sealed partial class MatchRunner : IHostedService, IDisposable
         proc.WaitForExit(3000);
     }
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Started {Game}: first to {FirstTo}, {Pace} pace (pid {Pid})")]
-    private static partial void LogStarted(ILogger logger, string game, int firstTo, string pace, int pid);
+    [LoggerMessage(Level = LogLevel.Information, Message = "Started {Game}: {Left} v {Right}, first to {FirstTo}, {Pace} pace (pid {Pid})")]
+    private static partial void LogStarted(ILogger logger, string game, string left, string right, int firstTo, string pace, int pid);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Match {Game} ended: {Result}")]
     private static partial void LogEnded(ILogger logger, string game, string result);

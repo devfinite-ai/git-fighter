@@ -48,7 +48,7 @@ public sealed class ControlTests : IDisposable
     /// <summary>Writes game_on, its arguments and GAP to args.txt, starts a child and waits.</summary>
     private string GoodScript() => Script(
         "mkdir -p \"$OUTBOX/runs/$G\"\n" +
-        "echo \"$1 $GAP\" > \"$OUTBOX/args.txt\"\n" +
+        "echo \"$1 $GAP $2 $3\" > \"$OUTBOX/args.txt\"\n" +
         "printf '{\"v\":1,\"t\":\"2026-12-07T00:00:00.000Z\",\"type\":\"game_on\",\"game\":\"%s\",\"mode\":\"rally\",\"target\":%s,\"left\":\"zip\",\"right\":\"bolt\"}\\n' \"$G\" \"$1\" >> \"$OUTBOX/runs/$G/events.jsonl\"\n" +
         "printf '{\"v\":1,\"t\":\"2026-12-07T00:00:01.000Z\",\"type\":\"point\",\"point\":1,\"winner\":\"zip\",\"reason\":\"x\",\"scores\":{\"left\":1,\"right\":0}}\\n' >> \"$OUTBOX/runs/$G/events.jsonl\"\n" +
         "sleep 60 & echo $! > \"$OUTBOX/child.pid\"\n" +
@@ -142,7 +142,7 @@ public sealed class ControlTests : IDisposable
         Assert.Equal(5, state.GetProperty("firstTo").GetInt32());
         var game = state.GetProperty("game").GetString()!;
         Assert.StartsWith("GF-STAGE-", game, StringComparison.Ordinal);
-        Assert.Equal("5 1", File.ReadAllText(Path.Combine(_outbox, "args.txt")).Trim());   // first to 5, fast = 1 s between points
+        Assert.Equal("5 1 zip bolt", File.ReadAllText(Path.Combine(_outbox, "args.txt")).Trim());   // first to 5, fast = 1 s between points
 
         // The stage moves to the new match by itself.
         Assert.True(await Eventually(() => http.GetFromJsonAsync<JsonElement>("/api/match").Result.GetProperty("game").GetString() == game));
@@ -175,6 +175,14 @@ public sealed class ControlTests : IDisposable
     [InlineData("{\"firstTo\":5,\"pace\":\"normal; rm -rf ~\"}")]
     [InlineData("{\"firstTo\":5,\"pace\":\"normal\",\"script\":\"/bin/sh\"}")]
     [InlineData("{\"firstTo\":5}")]
+    [InlineData("{\"firstTo\":5,\"pace\":\"normal\",\"left\":\"zip\"}")]
+    [InlineData("{\"firstTo\":5,\"pace\":\"normal\",\"left\":\"zip\",\"right\":\"zip\"}")]
+    [InlineData("{\"firstTo\":5,\"pace\":\"normal\",\"left\":\"zip\",\"right\":\"ryu\"}")]
+    [InlineData("{\"firstTo\":5,\"pace\":\"normal\",\"left\":\"../zip\",\"right\":\"bolt\"}")]
+    [InlineData("{\"firstTo\":5,\"pace\":\"normal\",\"left\":\"zip\",\"right\":\"bolt; rm -rf ~\"}")]
+    [InlineData("{\"firstTo\":5,\"pace\":\"normal\",\"left\":\"zip\",\"right\":null}")]
+    [InlineData("{\"firstTo\":5,\"firstTo\":5,\"pace\":\"normal\",\"pace\":\"normal\"}")]
+    [InlineData("{\"firstTo\":5,\"pace\":\"normal\",\"left\":\"zip\",\"right\":\"bolt\",\"script\":\"x\"}")]
     [InlineData("[5,\"normal\"]")]
     [InlineData("not json")]
     public async Task ABadChoiceIsRefusedAndStartsNothing(string json)
@@ -185,6 +193,27 @@ public sealed class ControlTests : IDisposable
         Assert.False(body.GetProperty("ok").GetBoolean());
         Assert.False(body.GetProperty("state").GetProperty("running").GetBoolean());
         Assert.False(File.Exists(Path.Combine(_outbox, "args.txt")));
+    }
+
+    [Theory]
+    [InlineData("zip", "yoyo", "Zip (Codex) v Yoyo (Claude)")]
+    [InlineData("yoyo", "bolt", "Yoyo (Claude) v Bolt (Grok)")]
+    [InlineData("bolt", "zip", "Bolt (Grok) v Zip (Codex)")]
+    [InlineData("michael", "ashley", "Michael v Ashley")]
+    public async Task ThePickedFightersArePassedToTheMatch(string left, string right, string named)
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            return;
+        }
+        using var http = Client();
+        var (code, body) = await Send(http, Post("/api/control/start", $"{{\"firstTo\":3,\"pace\":\"fast\",\"left\":\"{left}\",\"right\":\"{right}\"}}"));
+        Assert.Equal(HttpStatusCode.OK, code);
+        Assert.Contains(named, body.GetProperty("message").GetString(), StringComparison.Ordinal);
+        Assert.Equal(left, body.GetProperty("state").GetProperty("left").GetString());
+        Assert.Equal(right, body.GetProperty("state").GetProperty("right").GetString());
+        Assert.Equal($"3 1 {left} {right}", File.ReadAllText(Path.Combine(_outbox, "args.txt")).Trim());
+        await Send(http, Post("/api/control/stop", null));
     }
 
     [Fact]
@@ -217,11 +246,11 @@ public sealed class ControlTests : IDisposable
         using var http = Client();
         var (code, _) = await Send(http, Post("/api/control/start", "{\"firstTo\":3,\"pace\":\"normal\"}"));
         Assert.Equal(HttpStatusCode.OK, code);
-        Assert.Equal("3 3", File.ReadAllText(Path.Combine(_outbox, "args.txt")).Trim());
+        Assert.Equal("3 3 zip bolt", File.ReadAllText(Path.Combine(_outbox, "args.txt")).Trim());
         var (again, body) = await Send(http, Post("/api/control/start", "{\"firstTo\":11,\"pace\":\"fast\"}"));
         Assert.Equal(HttpStatusCode.Conflict, again);
         Assert.Contains("already running", body.GetProperty("message").GetString(), StringComparison.Ordinal);
-        Assert.Equal("3 3", File.ReadAllText(Path.Combine(_outbox, "args.txt")).Trim());
+        Assert.Equal("3 3 zip bolt", File.ReadAllText(Path.Combine(_outbox, "args.txt")).Trim());
         await Send(http, Post("/api/control/stop", null));
     }
 

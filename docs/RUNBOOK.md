@@ -294,6 +294,6 @@ The stage is also at `http://localhost:5121` in any browser on this PC. Settings
 `gitfighter.config.json`: `"stage": { "port": 5121, "lan": false }`. Bridge logs:
 `%LOCALAPPDATA%\GitFighter\stage-bridge.log` and `stage-bridge-errors.log`.
 
-Fighters are placeholders drawn in code. Each player's `player.json` has a `stage` block
+Fighters are chibi characters drawn in code (looks: `fighter-rig.js`). Each player's `player.json` has a `stage` block
 (`riv`, `artboard`, `stateMachine`) ready for Rive character files (the next step); while
-`riv` is empty the placeholder is used.
+`riv` is empty the drawn one is used.

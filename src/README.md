@@ -12,8 +12,10 @@ on the animated stage. It does not run games: the referees and players in `trans
 - Serves the stage (`GitFighter.Stage/wwwroot`, plain ES modules, no build step) and
   `/api/players` (display fields from `players/*/player.json`, never the `cli` block),
   `/api/games`, `/api/match`, `/api/health`.
-- Settings menu (S key, `settings.js`): `GET /api/control`, `POST /api/control/start`
-  (`{"firstTo": 3|5|11, "pace": "normal"|"fast"}`) and `POST /api/control/stop` run one
+- Settings menu (S key, and on load when no match is on; `settings.js`): `GET /api/control`,
+  `POST /api/control/start`
+  (`{"firstTo": 3|5|11, "pace": "normal"|"fast"}`, optionally with `left` and `right`: two
+  different ones of `zip`, `bolt`, `yoyo`, `michael`, `ashley`) and `POST /api/control/stop` run one
   `demos/codex-vs-grok/match.sh` at a time (`MatchRunner`, fixed arguments, no shell string).
   Refused with `lan` on, off Linux, or unless the peer and Host are loopback and Origin is this
   page. The stage stays on a started match until it ends.

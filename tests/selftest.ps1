@@ -167,7 +167,7 @@ try {
   Add-Check 'Final score is first to 3, win by 2' ($m.Success -and [Math]::Max($a, $b) -ge 3 -and [Math]::Abs($a - $b) -ge 2) "Zip $a - $b Yoyo"
   Add-Check 'Scoreboard says Final' ((Test-Path $g.Board) -and (Select-String $g.Board -Pattern '^Final:' -Quiet))
   $hist = Join-Path $outbox 'responses\GIT-FIGHTER-HISTORY.md'
-  Add-Check 'History row written' ((Test-Path $hist) -and (Select-String $hist -Pattern ([regex]::Escape($g.Prefix)) -Quiet))
+  Add-Check 'History row written' (Wait-Until { (Test-Path $hist) -and (Select-String $hist -Pattern ([regex]::Escape($g.Prefix)) -Quiet) } 5)
   Add-Check 'Players stop at Final' (Wait-Until { $g.Yoyo.HasExited -and $g.Zip.HasExited } 10)
   $ev = Get-Events $g
   $evBad = Test-EventStream $ev $text

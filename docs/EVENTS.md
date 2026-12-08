@@ -26,7 +26,7 @@ PowerShell ones through `Add-GfEvent` in `client/lib/common.ps1`.
 - Order: `game_on` first; then per point `serve`, any `hit`s (rally only), `point`; `final`
   last. A stopped game still ends with `final`.
 - Sides are `left` and `right`; players are named by their `players/<id>` id. Local games
-  are always `zip` (left) v `yoyo` (right); CLI games are whichever two are seated.
+  on Windows are always `zip` (left) v `yoyo` (right); CLI games are whichever two are seated.
 - Readers ignore fields they don't know. New optional fields keep `v` at 1; a change that
   breaks a reader bumps `v`.
 
