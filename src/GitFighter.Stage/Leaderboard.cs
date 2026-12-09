@@ -121,6 +121,10 @@ public static class Leaderboard
                         left = Str(e, "left");
                         right = Str(e, "right");
                         duel = Str(e, "mode") == "duel";
+                        if (e.TryGetProperty("stats", out var stats) && stats.ValueKind == JsonValueKind.True)
+                        {
+                            return null;   // a stat duel compares numbers, not fighters' play: not on the board
+                        }
                     }
                     else if (type == "final")
                     {

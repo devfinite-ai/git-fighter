@@ -43,6 +43,7 @@ function newView() {
     balls: [], gate: null, hits: [], recent: [], labels: [], banner: null, title: null,
     thinking: { left: false, right: false }, holder: null, gems: [],
     hp: { left: 100, right: 100 }, maxHp: 100, round: 0, off: { left: 0, right: 0 }, shake: 0, sparks: [],
+    stats: null, metric: null,   // a stat duel (statduel.py): what it compares, and the stat on now
   };
 }
 
@@ -169,8 +170,20 @@ function plan(e) {
         view.mode = e.mode; view.target = e.target; view.w0 = e.window_ms || 300;
         view.maxHp = e.hp || 100; view.hp = { left: view.maxHp, right: view.maxHp };
         view.ids = { left: e.left, right: e.right };
+        if (e.stats) {
+          // A stat duel's fighters are not on the roster: they come with the game, robot-bodied.
+          for (const s of ['left', 'right']) {
+            const id = e[s];
+            if (!players.has(id) || players.get(id).fromGame) {
+              players.set(id, { id, name: (e.names && e.names[s]) || id, agent: e.entity || '', color: (e.colors && e.colors[s]) || 'White', fromGame: true });
+            }
+          }
+          view.stats = { entity: e.entity || 'fighter', scope: e.scope || '', asOf: e.as_of || null, rounds: e.rounds || 0 };
+        }
         view.rigs = { left: createRig(players.get(e.left)), right: createRig(players.get(e.right)) };
-        view.title = e.mode === 'duel'
+        view.title = e.stats
+          ? { text: 'STAT DUEL', sub: `${nameOf('left')}  vs  ${nameOf('right')}  -  ${e.rounds} stats${e.scope ? `, ${e.scope}` : ''}` }
+          : e.mode === 'duel'
           ? { text: 'DUEL', sub: `${nameOf('left')}  vs  ${nameOf('right')}  -  ${e.target} round${e.target === 1 ? '' : 's'} to win` }
           : { text: 'GAME ON', sub: `${nameOf('left')}  vs  ${nameOf('right')}  -  first to ${e.target}, win by 2` };
         view.status = `${(e.mode || '').toUpperCase()} - ${e.game || ''}`;
@@ -296,6 +309,7 @@ function plan(e) {
     })];
 
     case 'strike': {
+      if (view.stats) return statStrike(e);
       // e.attacker strikes e.player, who blocks (in time), counters (fast), or takes the hit.
       const a = side(e.attacker) || 'left', d = other(a);
       const dur = Math.min(1400, Math.max(520, 420 + (e.ms == null ? e.window_ms : e.ms) * 0.6));
@@ -359,8 +373,14 @@ function plan(e) {
         view.scores = { ...e.scores }; view.gate = null; view.balls = []; view.hits = []; view.thinking = { left: false, right: false };
         if (e.hp) view.hp = { ...e.hp };
         if (w) { fire(w, 'win'); fire(other(w), 'lose'); }
-        view.banner = w
-          ? { text: `${nameOf(w)} WINS`, color: colorOf(w), sub: `${nameOf('left')} ${e.scores.left} - ${e.scores.right} ${nameOf('right')}` }
+        const sub = view.stats && e.hp
+          ? `${nameOf('left')} ${e.hp.left} - ${e.hp.right} ${nameOf('right')} health, ${e.reason}${e.as_of ? `.  Data as of ${e.as_of}` : ''}`
+          : `${nameOf('left')} ${e.scores.left} - ${e.scores.right} ${nameOf('right')}`;
+        view.metric = null;
+        view.banner = e.draw
+          ? { text: 'DRAW', color: '#ffe14d', sub }
+          : w
+          ? { text: `${nameOf(w)} WINS`, color: colorOf(w), sub }
           : { text: 'GAME STOPPED', color: '#ccc', sub: `${e.reason}.  ${nameOf('left')} ${e.scores.left} - ${e.scores.right} ${nameOf('right')}` };
         view.status = `Final: ${e.reason}`;
       },
@@ -368,6 +388,56 @@ function plan(e) {
 
     default: return [];
   }
+}
+
+// A stat duel's exchange: one stat. The leader lunges; a clear lead lands, a small one is blocked
+// for a little damage, an even stat is blocked by both, a missing one is skipped.
+const num = (v) => (v == null ? 'n/a' : Number.isInteger(v) ? String(v) : String(Math.round(v * 100) / 100));
+function statStrike(e) {
+  const a = side(e.attacker) || 'left', d = other(a), m = e.metric || {};
+  const lead = e.damage > 0;
+  return [act(1800, {
+    start() {
+      view.point = e.exchange; view.gate = null;
+      view.metric = { ...m, lead: lead ? a : null, result: e.result };
+      view.status = `${m.label}: ${nameOf('left')} ${num(m.left)} v ${num(m.right)} ${nameOf('right')} ${m.unit || ''}${m.note ? `.  ${m.note}` : ''}`;
+      if (e.result !== 'skip') fire(a, 'swing');
+    },
+    update(p) { if (e.result !== 'skip' && p > 0.3) view.off[a] = dirOf(a) * (lead ? 130 : 50) * Math.sin(Math.PI * Math.min(1, (p - 0.3) * 1.6)); },
+    end() {
+      view.hp = { ...e.hp }; view.off[a] = 0;
+      const doubt = m.confidence === 'low' ? '?' : '';
+      if (e.result === 'skip') {
+        for (const s of ['left', 'right']) label(s, 'NO DATA', '#999', 0, 24);
+      } else if (!lead) {
+        for (const s of ['left', 'right']) { label(s, 'EVEN', '#ccc', 0, 26); spark(s, '#7df0ff'); }
+      } else if (e.result === 'block') {
+        spark(d, '#7df0ff');
+        label(d, `-${e.damage}${doubt}`, '#ff6b6b', 0, 30);
+        label(d, 'BLOCKED', '#7df0ff', 34, 20, 'sub');
+      } else {
+        fire(d, 'miss'); burstGems(d, e.critical ? 18 : 10); view.shake = e.critical ? 0.6 : 0.35; view.off[d] = -dirOf(d) * 70; spark(d, '#ff4d6d');
+        label(d, `-${e.damage}${doubt}`, '#ff6b6b', 0, 34);
+        if (e.critical) label(d, 'CRITICAL!', '#ffe14d', 36, 24, 'sub');
+      }
+    },
+  })];
+}
+
+// The stat on now: its name, both values, and each side's 0-1 score as a bar.
+function drawStatCard(m) {
+  const x0 = 470, y0 = 124, w = 340;
+  ctx.fillStyle = 'rgba(29,16,48,0.82)'; ctx.fillRect(x0, y0, w, 112);
+  text(String(m.label || '').toUpperCase() + (m.confidence === 'low' ? '  ?' : ''), x0 + w / 2, y0 + 18, { size: 17, color: '#ffe14d', align: 'center', weight: 900 });
+  for (const [s, i] of [['left', 0], ['right', 1]]) {
+    const y = y0 + 48 + i * 30, n = s === 'left' ? m.left_norm : m.right_norm;
+    const nm = nameOf(s);
+    text(nm.length > 11 ? `${nm.slice(0, 10)}.` : nm, x0 + 12, y, { size: 14, color: colorOf(s), weight: 800 });
+    ctx.fillStyle = 'rgba(255,255,255,0.12)'; ctx.fillRect(x0 + 110, y - 6, 140, 12);
+    if (n != null) { ctx.fillStyle = colorOf(s); ctx.fillRect(x0 + 110, y - 6, 140 * n, 12); }
+    text(`${num(s === 'left' ? m.left : m.right)} ${m.unit || ''}`.trim(), x0 + w - 10, y, { size: 13, color: m.lead === s ? '#fff' : '#bbb', align: 'right', weight: m.lead === s ? 900 : 500 });
+  }
+  text('score among peers', x0 + 180, y0 + 102, { size: 10, color: '#9a90b8', align: 'center' });
 }
 
 // ---- The clock ---------------------------------------------------------------------------
@@ -489,6 +559,11 @@ function drawHealth() {
       ctx.strokeStyle = INK; ctx.lineWidth = 3; ctx.stroke();
     }
   }
+  if (view.stats) {
+    text(view.point ? `${view.point}/${view.stats.rounds}` : 'VS', 640, 62, { size: 26, weight: 900, color: '#fff', align: 'center', font: FAT, ink: 8 });
+    text(`${view.stats.entity.toUpperCase()} STAT DUEL${view.stats.asOf ? `  |  AS OF ${view.stats.asOf}` : ''}`, 640, 94, { size: 13, color: '#fff', align: 'center', weight: 700 });
+    return;
+  }
   text(view.round ? `R${view.round}` : 'VS', 640, 62, { size: 30, weight: 900, color: '#fff', align: 'center', font: FAT, ink: 8 });
   text(`DUEL  |  ${view.target} TO WIN`, 640, 94, { size: 13, color: '#fff', align: 'center', weight: 700 });
 }
@@ -605,6 +680,8 @@ function drawPanel() {
       ctx.fillStyle = colorOf(h.s); ctx.fillRect(x0 + 165, y - 5, 120 * Math.min(1, h.ms / Math.max(1, h.win)), 10);
       text(`/ ${h.win}`, x0 + 340, y, { size: 13, color: '#c8c2dc', align: 'right' });
     });
+  } else if (view.stats && view.metric) {
+    drawStatCard(view.metric);
   } else if (duel() && view.hits.length) {
     const rows = view.hits.slice(-5);
     const x0 = 500, y0 = 128;

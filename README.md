@@ -138,6 +138,12 @@ a counter the defender strikes back. A fighter at 0 health is knocked out; win 1
 Any player script fights unchanged: its `Answer: pong` counts as a block. From a terminal:
 `./demos/codex-vs-grok/match.sh 2 zip yoyo --duel` (2 rounds to win).
 
+A **stat duel** is a duel decided by numbers instead of reflexes: two brands, products or stores
+meet over a list of stats, one per exchange, and the side far ahead on a stat lands the hit. Try
+the invented demo with the stage running:
+`python3 transports/local/statduel.py demos/stat-duel/brand-a-v-brand-b.json --outbox /tmp/gitfighter`.
+The file format and scoring are in [docs/STAT-DUEL.md](docs/STAT-DUEL.md).
+
 The trophy button (or **L**) shows the **leaderboard**: wins and losses for every fighter, from the
 finished matches in the outbox (stopped ones don't count), ranked by wins minus losses. Each fighter's
 record is also on its tile.

@@ -42,6 +42,7 @@ PowerShell ones through `Add-GfEvent` in `client/lib/common.ps1`.
 | `left`, `right` | string | Player ids |
 | `window_ms` | int | Rally and duel: the first hit's (or strike's) window |
 | `hp` | int | Duel only: each fighter's health at the start of a round |
+| `stats` | bool | A stat duel (docs/STAT-DUEL.md): fought over numbers, with `names`, `colors`, `entity`, `scope`, `as_of` and `rounds` as well. Its strikes differ: a `block` can carry chip damage, with `to` the defender |
 
 ### `serve`
 

@@ -1,0 +1,28 @@
+{
+  "_comment": "Invented demo: no real brands, stores or figures. Norms are each side's 0-1 rank among its peers.",
+  "matchup_id": "demo-1",
+  "entity_type": "brand",
+  "scope_label": "Demo region, one category",
+  "period": { "start": "2026-01-01", "end": "2026-03-31", "as_of": "2026-04-01" },
+  "fighters": [
+    { "id": "brand-a", "name": "Brand A", "color": "Cyan" },
+    { "id": "brand-b", "name": "Brand B", "color": "Red" }
+  ],
+  "rounds": [
+    { "key": "coverage_gaps", "label": "Coverage gaps", "unit": "% missing",
+      "a": { "raw": 41, "norm": 0.55 }, "b": { "raw": 38, "norm": 0.58 }, "confidence": "high",
+      "note": "Lower is better; ranks already flipped so higher norm wins" },
+    { "key": "shelf_depth", "label": "Shelf depth", "unit": "SKUs per store",
+      "a": { "raw": 3.1, "norm": 0.62 }, "b": { "raw": 2.4, "norm": 0.51 }, "confidence": "high" },
+    { "key": "price_index", "label": "Price index", "unit": "x market",
+      "a": { "raw": 1.08, "norm": 0.40 }, "b": { "raw": 0.97, "norm": 0.66 }, "confidence": "high" },
+    { "key": "regions", "label": "Regions", "unit": "regions",
+      "a": { "raw": null, "norm": null }, "b": { "raw": 4, "norm": 0.7 }, "confidence": "high",
+      "note": "No data for Brand A: skipped, not a loss" },
+    { "key": "momentum", "label": "Momentum", "unit": "% stores",
+      "a": { "raw": 18, "norm": 0.81 }, "b": { "raw": 6, "norm": 0.57 }, "confidence": "low",
+      "note": "Few stores in the period" },
+    { "key": "reach", "label": "Reach", "unit": "% of stores",
+      "a": { "raw": 34, "norm": 0.88 }, "b": { "raw": 21, "norm": 0.43 }, "confidence": "high" }
+  ]
+}
