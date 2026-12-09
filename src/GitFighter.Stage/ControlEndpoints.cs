@@ -7,8 +7,8 @@ namespace GitFighter.Stage;
 /// The settings menu's API: GET /api/control (can matches start here, and is one running),
 /// POST /api/control/start ({"firstTo": 3|5|11, "pace": "normal"|"fast", and optionally
 /// "left" and "right": two different ones of "zip"|"bolt"|"yoyo"|"michael"|"ashley",
-/// default zip and bolt}) and
-/// POST /api/control/stop. The POSTs are refused when lan is on, and unless the request comes
+/// default zip and bolt, and "browser": true to have two people play from their browsers}),
+/// GET /api/control/seats (the browser players' join links) and POST /api/control/stop. The POSTs are refused when lan is on, and unless the request comes
 /// from this localhost page: a loopback peer address, a loopback Host and an Origin equal to it.
 /// </summary>
 public static class ControlEndpoints
@@ -46,6 +46,12 @@ public static class ControlEndpoints
             var r = runner.Stop();
             return Answer(r.Status, r.Message, r.State);
         });
+
+        // The join links carry the seats' keys: only for the stage page on this computer.
+        app.MapGet("/api/control/seats", (HttpRequest req, StageOptions options, PlayRoom room) =>
+            Local(req, options) is { } no
+                ? Results.Json(new { ok = false, message = no }, statusCode: StatusCodes.Status403Forbidden)
+                : Results.Ok(new { ok = true, playPort = options.PlayPort, seats = room.Links() }));
     }
 
     private static IResult Answer(int status, string message, ControlStatus state) =>
@@ -56,22 +62,11 @@ public static class ControlEndpoints
     {
         ArgumentNullException.ThrowIfNull(req);
         ArgumentNullException.ThrowIfNull(options);
-        if (options.Lan)
+        if (Local(req, options) is { } no)
         {
-            return "This stage is open to the network (lan is on), so it cannot start or stop matches.";
-        }
-        // The peer itself must be this computer: Host and Origin are only headers, and a Kestrel
-        // endpoint configured elsewhere could listen on a network interface with lan off.
-        var peer = req.HttpContext.Connection.RemoteIpAddress;
-        if (peer is null || !IPAddress.IsLoopback(peer.IsIPv4MappedToIPv6 ? peer.MapToIPv4() : peer))
-        {
-            return "Matches can only be started from the stage page on this computer (localhost).";
+            return no;
         }
         var host = req.Host;
-        if (!host.HasValue || !LoopbackHosts.Contains(host.Host, StringComparer.OrdinalIgnoreCase))
-        {
-            return "Matches can only be started from the stage page on this computer (localhost).";
-        }
         var origin = req.Headers.Origin.ToString();
         var self = $"{req.Scheme}://{host.Value}";
         if (!string.Equals(origin, self, StringComparison.OrdinalIgnoreCase))
@@ -82,12 +77,40 @@ public static class ControlEndpoints
     }
 
     /// <summary>
+    /// Why this request is not from this computer's own stage port, or null when it is: lan off,
+    /// a loopback peer, a loopback Host, and not the browser-play port.
+    /// </summary>
+    public static string? Local(HttpRequest req, StageOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(req);
+        ArgumentNullException.ThrowIfNull(options);
+        if (options.Lan)
+        {
+            return "This stage is open to the network (lan is on), so it cannot start or stop matches.";
+        }
+        const string here = "Matches can only be started from the stage page on this computer (localhost).";
+        if (options.PlayPort is { } pp && req.HttpContext.Connection.LocalPort == pp)
+        {
+            return here;
+        }
+        // The peer itself must be this computer: Host and Origin are only headers, and a Kestrel
+        // endpoint configured elsewhere could listen on a network interface with lan off.
+        var peer = req.HttpContext.Connection.RemoteIpAddress;
+        if (peer is null || !IPAddress.IsLoopback(peer.IsIPv4MappedToIPv6 ? peer.MapToIPv4() : peer))
+        {
+            return here;
+        }
+        var host = req.Host;
+        return !host.HasValue || !LoopbackHosts.Contains(host.Host, StringComparer.OrdinalIgnoreCase) ? here : null;
+    }
+
+    /// <summary>
     /// Reads {"firstTo", "pace"} or {"firstTo", "pace", "left", "right"}: exactly those fields,
     /// each one of the fixed choices.
     /// </summary>
     private static async Task<(MatchRequest? Match, string? Error)> ReadChoices(HttpRequest req, CancellationToken ct)
     {
-        const string bad = "Send firstTo (3, 5 or 11) and pace (normal or fast), and optionally left and right.";
+        const string bad = "Send firstTo (3, 5 or 11) and pace (normal or fast), and optionally left and right (and browser).";
         if (!req.HasJsonContentType())
         {
             return (null, "Send the choices as JSON.");
@@ -115,6 +138,11 @@ public static class ControlEndpoints
             else if (fields == 4 && Text(root, "left") is { } left && Text(root, "right") is { } right)
             {
                 match = new MatchRequest(firstTo, pace, left, right);
+            }
+            else if (fields == 5 && Text(root, "left") is { } l5 && Text(root, "right") is { } r5
+                && root.TryGetProperty("browser", out var b) && b.ValueKind is JsonValueKind.True or JsonValueKind.False)
+            {
+                match = new MatchRequest(firstTo, pace, l5, r5, b.GetBoolean());
             }
             else
             {

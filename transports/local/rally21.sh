@@ -3,6 +3,7 @@
 # then each valid return becomes the next hit to the other player. A return must land
 # inside a window that starts at WIN0 ms and shrinks by SHRINK each hit; the first player
 # who is late (or does not return) loses the point. The first receiver alternates each point.
+# WIN_MIN (ms, default none) is a floor the window never shrinks below: for people playing.
 d=${OUTBOX:?set OUTBOX to the outbox folder (the Referee does this)}
 G=${G:-HOME-NETWORK-RALLY21}; WIN0=${WIN0:-300}; SHRINK=${SHRINK:-0.85}; PAUSE=${PAUSE:-0.25}
 GAP=${GAP:-3}; MAXHITS=${MAXHITS:-60}; SOUND=${SOUND:-1}
@@ -126,11 +127,12 @@ EOF
     [ $to = "$LTAG" ] && to=$RTAG || to=$LTAG
     # With SHRINK_MIN and SHRINK_MAX set, each hit shrinks the window by a random factor in
     # that range, so the hit where the window gets too tight varies from point to point.
-    if [ -n "$SHRINK_MIN" ] && [ -n "$SHRINK_MAX" ]; then
+    if [ -n "${SHRINK_MIN:-}" ] && [ -n "${SHRINK_MAX:-}" ]; then
       win=$(awk -v w="$win" -v a="$SHRINK_MIN" -v b="$SHRINK_MAX" -v r="$RANDOM$RANDOM" 'BEGIN{srand(r); print w*(a+rand()*(b-a))}')
     else
       win=$(awk -v w="$win" -v s="$SHRINK" 'BEGIN{print w*s}')
     fi
+    [ -n "${WIN_MIN:-}" ] && win=$(awk -v w="$win" -v m="$WIN_MIN" 'BEGIN{print (w < m ? m : w)}')
     sleep "$PAUSE"
   done
   echo "$line"; writeboard "Last: $line"

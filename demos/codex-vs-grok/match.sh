@@ -5,6 +5,8 @@
 # them). The two must differ.
 # --watch shows the ASCII arena in this terminal; Ctrl+C leaves and ends the match.
 # OUTBOX=<folder> changes the outbox (default /tmp/gitfighter). No agents or model calls needed.
+# BROWSER="michael ashley" (set by the stage for browser play): those seats are played from a
+# browser, so browser_seat.py only holds the seat; the stage writes their returns.
 set -eu
 usage() { echo "Usage: match.sh [first-to] [left right] [--watch]   fighters: zip bolt yoyo michael ashley, two different ones" >&2; exit 2; }
 target=5; watch=0; seats=()
@@ -29,14 +31,17 @@ here=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
 export OUTBOX=${OUTBOX:-/tmp/gitfighter}
 G=${G:-GF-MATCH-$(date +%H%M%S)}
 mkdir -p "$OUTBOX/ready" "$OUTBOX/responses" "$OUTBOX/.staging" "$OUTBOX/runs/$G"
-script() { if [ -f "$here/$1.py" ]; then echo "$here/$1.py"; else echo "$here/returner.py"; fi; }
+script() {
+  case " ${BROWSER:-} " in *" $1 "*) echo "$here/browser_seat.py"; return;; esac
+  if [ -f "$here/$1.py" ]; then echo "$here/$1.py"; else echo "$here/returner.py"; fi
+}
 python3 "$(script "$LEFT")" "$G" "$LEFT_TAG" & left=$!
 python3 "$(script "$RIGHT")" "$G" "$RIGHT_TAG" & right=$!
 ref=
 trap 'kill $left $right $ref 2>/dev/null || true' EXIT
 sleep 0.5
 kill -0 $left; kill -0 $right   # both players at the table, or stop here
-export G TARGET=$target SOUND=0 SHRINK_MIN=0.8 SHRINK_MAX=0.9
+export G TARGET=$target SOUND=0 SHRINK_MIN=${SHRINK_MIN:-0.8} SHRINK_MAX=${SHRINK_MAX:-0.9}
 if [ $watch = 1 ]; then
   bash "$here/../../transports/local/rally21.sh" > "$OUTBOX/runs/$G/referee.log" & ref=$!
   python3 "$here/arena.py" "$G"

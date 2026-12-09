@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <title>Git Fighter | Play</title>
+  <style>
+    :root { --ink: #1d1030; --me: #4d8dff; --them: #ff5a5a; --fat: 'Arial Black', 'Segoe UI Black', 'Archivo Black', Impact, sans-serif; }
+    html, body { margin: 0; height: 100%; }
+    body {
+      box-sizing: border-box; min-height: 100dvh; display: flex; flex-direction: column; gap: 10px; overflow: hidden;
+      padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+      font-family: 'Segoe UI', system-ui, sans-serif; color: #fff; -webkit-user-select: none; user-select: none; touch-action: manipulation;
+      background:
+        radial-gradient(circle, rgba(255,255,255,0.14) 2px, transparent 2.5px) 0 0 / 16px 16px,
+        radial-gradient(circle at 50% 30%, rgba(255,240,160,0.45), transparent 45%),
+        repeating-conic-gradient(from 0deg at 50% 30%, #7b35e0 0 12deg, #5f22c4 12deg 24deg);
+    }
+    .fat { font-family: var(--fat); -webkit-text-stroke: 7px var(--ink); paint-order: stroke fill; }
+    header { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px; }
+    .side { display: flex; flex-direction: column; min-width: 0; }
+    .side.them { align-items: flex-end; text-align: right; }
+    .name { font-size: clamp(16px, 4.6vw, 28px); line-height: 1.15; text-transform: uppercase; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+    .me .name { color: var(--me); } .them .name { color: var(--them); }
+    .you { align-self: flex-start; margin-top: 2px; padding: 2px 8px; border: 2px solid var(--ink); border-radius: 999px; background: #ffe14d; color: var(--ink); font: 900 11px/1.2 var(--fat); }
+    .state { font-size: 12px; font-weight: 700; text-shadow: 0 1px 2px var(--ink); }
+    .score { font-size: clamp(30px, 10vw, 60px); color: #fff; white-space: nowrap; }
+    .score span { color: #c8b8ff; padding: 0 0.15em; }
+    #ring { position: relative; flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; align-items: end; }
+    #ring canvas { width: 100%; height: 100%; min-height: 0; display: block; }
+    #msg { margin: 0; min-height: 1.4em; text-align: center; font-size: clamp(15px, 4vw, 20px); font-weight: 800; line-height: 1.35; text-shadow: 0 1px 2px var(--ink), 0 0 4px var(--ink); overflow-wrap: anywhere; }
+    #msg.bad { align-self: center; padding: 6px 14px; border-radius: 10px; background: #b3122f; text-shadow: none; }
+    #flash { position: absolute; left: 50%; top: 32%; transform: translate(-50%, -50%); font-size: clamp(34px, 11vw, 80px); color: #ffe14d; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity 0.12s; }
+    #flash.on { opacity: 1; }
+    #hit {
+      position: relative; flex: 0 0 auto; height: clamp(150px, 34dvh, 300px); border: 5px solid var(--ink); border-radius: 26px; cursor: pointer; color: #fff;
+      font: 900 clamp(40px, 13vw, 84px)/1 var(--fat); -webkit-text-stroke: 9px var(--ink); paint-order: stroke fill; letter-spacing: 0.04em;
+      background: linear-gradient(#8f93ad, #555a78); box-shadow: 0 8px 0 var(--ink); -webkit-tap-highlight-color: transparent; overflow: hidden;
+    }
+    #hit.live { background: linear-gradient(#ff8a3d, #f0203f); }
+    #hit.down { transform: translateY(5px); box-shadow: 0 3px 0 var(--ink); }
+    #hit:focus-visible { outline: 5px solid #fff; outline-offset: 3px; }
+    #hit:disabled { cursor: default; }
+    #hit .bar { position: absolute; left: 0; bottom: 0; height: 14px; width: 0; background: #ffe14d; border-top: 3px solid var(--ink); }
+    #hit small { display: block; margin-top: 8px; font: 800 clamp(12px, 3.4vw, 16px)/1.2 'Segoe UI', system-ui, sans-serif; -webkit-text-stroke: 0; letter-spacing: 0; }
+    #ready { flex: none; min-height: 54px; border: 4px solid var(--ink); border-radius: 16px; cursor: pointer; color: var(--ink); font: 900 22px/1 var(--fat); background: #ffd23f; box-shadow: 0 5px 0 var(--ink); }
+    #ready[aria-pressed="true"] { background: #3ddc84; }
+    #ready:focus-visible { outline: 4px solid #fff; outline-offset: 2px; }
+    #ready:active { transform: translateY(3px); box-shadow: 0 2px 0 var(--ink); }
+    @media (prefers-reduced-motion: reduce) { #flash { transition: none; } }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <!-- A player's page for browser play. The link's #k=... is this seat's key. Tap HIT, or press
+       Space or Enter, when the ball comes to you: before the window closes, but not before the
+       ball arrives (an early press locks you out for a moment). -->
+  <header>
+    <div class="side me"><span class="name fat" id="me-name">...</span><span class="you">YOU</span><span class="state" id="me-state"></span></div>
+    <div class="score fat" aria-live="polite" id="score">0<span>-</span>0</div>
+    <div class="side them"><span class="name fat" id="them-name">...</span><span class="state" id="them-state"></span></div>
+  </header>
+  <p id="msg" role="status" aria-live="polite">Joining ...</p>
+  <div id="ring" aria-hidden="true"><canvas id="me-rig"></canvas><canvas id="them-rig"></canvas><div id="flash" class="fat"></div></div>
+  <button id="ready" type="button" aria-pressed="false" hidden>I'M READY</button>
+  <button id="hit" type="button" disabled>HIT!<small id="hint">Space, Enter or tap</small><span class="bar" id="bar"></span></button>
+  <script type="module" src="play.js"></script>
+</body>
+</html>

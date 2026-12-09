@@ -41,7 +41,7 @@
     .select { margin: auto; width: 100%; max-width: 900px; height: 100%; max-height: 760px; display: flex; flex-direction: column; gap: 10px; }
     .head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
     .gf h2, .gf .tag b, .gf .vs, .gf .go, .gf .stop { font-family: var(--fat); }
-    h2 { margin: 0; flex: 1; text-align: center; padding-left: 54px; font-size: clamp(17px, 5vw, 42px); line-height: 1.1; color: #ffe14d;
+    h2 { margin: 0; flex: 1; text-align: center; font-size: clamp(17px, 5vw, 42px); line-height: 1.1; color: #ffe14d;
       -webkit-text-stroke: 8px var(--ink); paint-order: stroke fill; text-shadow: 0 5px 0 var(--ink); }
     .close { flex: none; width: 44px; height: 44px; border-radius: 12px; border: 3px solid var(--ink); background: #fff; color: var(--ink); font-weight: 900; font-size: 18px; box-shadow: 0 3px 0 var(--ink); }
     .msg { margin: 0; min-height: 1.35em; text-align: center; font-size: 14px; font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; text-shadow: 0 1px 2px var(--ink), 0 0 4px var(--ink); }
@@ -96,14 +96,36 @@
       legend { display: none; }
       .go, .stop { flex: none; min-width: 150px; min-height: 48px; font-size: 20px; padding: 0 14px; }
     }
+    .board-btn { display: grid; place-items: center; padding: 0; }
+    .board-btn[aria-pressed="true"] { background: #ffd23f; }
+    .tile .rec { position: absolute; z-index: 1; bottom: -11px; left: 50%; transform: translateX(-50%); padding: 2px 6px; border: 2px solid var(--ink); border-radius: 8px; background: #fff; color: var(--ink); font: 900 11px/1.1 var(--fat); white-space: nowrap; }
+    .tile .rec:empty { display: none; }
+    .panel { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 12px; align-items: center; padding: 14px; border: 4px solid var(--ink); border-radius: 18px; background: rgba(29,16,48,0.82); }
+    .panel h3 { margin: 0; font: 900 clamp(18px, 4.6vw, 28px)/1.15 var(--fat); color: #ffe14d; text-align: center; }
+    .note { margin: 0; max-width: 620px; text-align: center; font-size: 14px; line-height: 1.45; color: #e6defa; overflow-wrap: anywhere; }
+    #seats { list-style: none; margin: 0; padding: 0; width: 100%; max-width: 640px; display: flex; flex-direction: column; gap: 10px; }
+    #seats li { display: grid; grid-template-columns: 1fr auto; gap: 6px 10px; align-items: center; padding: 10px 12px; border: 3px solid var(--ink); border-radius: 14px; background: #fff; color: var(--ink); }
+    #seats .who { font: 900 18px/1.2 var(--fat); color: var(--c); -webkit-text-stroke: 4px var(--ink); paint-order: stroke fill; }
+    #seats .st { justify-self: end; font-size: 13px; font-weight: 800; padding: 3px 8px; border-radius: 999px; background: #eee; }
+    #seats .st.ready { background: #3ddc84; } #seats .st.joined { background: #ffd23f; }
+    #seats .link { grid-column: 1 / -1; font: 13px/1.35 ui-monospace, Consolas, monospace; overflow-wrap: anywhere; -webkit-user-select: all; user-select: all; }
+    #seats .acts { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; }
+    #seats .acts button, #seats .acts a { min-height: 44px; padding: 0 14px; border: 3px solid var(--ink); border-radius: 12px; background: #ffd23f; color: var(--ink); font: 800 14px/1 'Segoe UI', system-ui, sans-serif; display: inline-flex; align-items: center; text-decoration: none; cursor: pointer; }
+    #board table { border-collapse: collapse; width: 100%; max-width: 560px; font-size: 16px; }
+    #board th, #board td { padding: 8px 10px; text-align: right; border-bottom: 2px solid rgba(255,255,255,0.12); }
+    #board th:nth-child(2), #board td:nth-child(2) { text-align: left; }
+    #board th { font-size: 12px; letter-spacing: 0.06em; color: #c8b8ff; }
+    #board td.f { font: 900 17px/1.2 var(--fat); color: var(--c); -webkit-text-stroke: 4px var(--ink); paint-order: stroke fill; }
+    #board tr.top td:first-child { color: #ffe14d; font-weight: 900; }
     @media (prefers-reduced-motion: reduce) { .corner.active .tag { animation: none; } }
+    .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
     [hidden] { display: none !important; }
   </style>
 </head>
 <body>
   <!-- Git Fighter stage: drawn by stage.js from the bridge's events. Keys: S opens the fighter
-       select (it also opens by itself when no match is on), R replays the match from the start,
-       F toggles full screen. -->
+       select (it also opens by itself when no match is on), L the leaderboard, R replays the
+       match from the start, F toggles full screen. -->
   <canvas id="stage"></canvas>
 
   <button id="open-settings" class="gf" type="button" aria-haspopup="dialog" aria-controls="settings" aria-label="Settings" title="Settings (S)">
@@ -114,6 +136,9 @@
   <dialog id="settings" class="gf" aria-labelledby="settings-title">
     <div class="select">
       <header class="head">
+        <button class="close board-btn" type="button" id="open-board" aria-pressed="false" title="Leaderboard (L)" aria-label="Leaderboard">
+          <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="#ffd23f" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M7 3h10v5a5 5 0 0 1-10 0z"/><path d="M7 5H4v2a3 3 0 0 0 3 3M17 5h3v2a3 3 0 0 1-3 3" fill="none"/><path d="M12 13v4M8 21h8l-1-4H9z"/></svg>
+        </button>
         <h2 id="settings-title">SELECT YOUR FIGHTER</h2>
         <button class="close" type="button" id="close-settings" aria-label="Close settings">&#x2715;</button>
       </header>
@@ -143,10 +168,33 @@
               <label title="1 s between points"><input type="radio" name="pace" value="fast"><span>Fast</span></label>
             </div>
           </fieldset>
+          <fieldset id="who-plays">
+            <legend>Played by</legend>
+            <div class="seg">
+              <label title="Scripts play the points; you watch"><input type="radio" name="browser" value="no" checked><span>Scripts</span></label>
+              <label title="Each person plays from a browser: phone or computer"><input type="radio" name="browser" value="yes"><span>Browsers</span></label>
+            </div>
+          </fieldset>
           <button class="go" type="submit" id="start">FIGHT!</button>
           <button class="stop" type="button" id="stop" hidden>STOP</button>
         </div>
       </form>
+
+      <section id="lobby" class="panel" hidden aria-labelledby="lobby-title">
+        <h3 id="lobby-title">SEND EACH PLAYER THEIR LINK</h3>
+        <ul id="seats"></ul>
+        <p class="note" id="lobby-note"></p>
+        <button class="stop" type="button" id="call-off">CALL OFF</button>
+      </section>
+
+      <section id="board" class="panel" hidden aria-labelledby="board-title">
+        <h3 id="board-title" class="sr-only">Leaderboard</h3>
+        <table>
+          <thead><tr><th scope="col">#</th><th scope="col">Fighter</th><th scope="col">W</th><th scope="col">L</th><th scope="col" title="Points won minus points lost">+/-</th></tr></thead>
+          <tbody id="board-rows"></tbody>
+        </table>
+        <p class="note" id="board-note">Finished matches in this stage's outbox. Stopped matches don't count.</p>
+      </section>
     </div>
   </dialog>
 

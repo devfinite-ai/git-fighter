@@ -2,8 +2,9 @@
 // pushes its events to the web stage over SignalR at /hub; serves the stage from wwwroot.
 //   dotnet run --project src/GitFighter.Stage -- [--game <name>] [--lan true] [--port 5121]
 // The outbox comes from gitfighter.config.json (or --outbox). Localhost only unless --lan true.
-// No auth, secrets or tokens: it reads game events and player display fields, and on Linux
-// (localhost only) can start and stop one match from the settings menu.
+// No sign-in or stored secrets: it reads game events and player display fields, and on Linux
+// (localhost only) can start and stop one match from the settings menu. With --playPort it also
+// listens on the network for browser play, where each seat's random key is its only pass.
 using GitFighter.Stage;
 using Microsoft.Extensions.FileProviders;
 
@@ -21,8 +22,10 @@ builder.Services.AddSingleton(sp =>
 });
 builder.Services.AddHostedService<MatchFeed>();
 // Starts and stops a match from the settings menu; ends it when the server stops.
+builder.Services.AddSingleton<PlayRoom>();
 builder.Services.AddSingleton(sp => new MatchRunner(
-    sp.GetRequiredService<StageOptions>(), sp.GetRequiredService<MatchState>(), sp.GetRequiredService<ILogger<MatchRunner>>()));
+    sp.GetRequiredService<StageOptions>(), sp.GetRequiredService<MatchState>(), sp.GetRequiredService<ILogger<MatchRunner>>(),
+    room: sp.GetRequiredService<PlayRoom>()));
 builder.Services.AddHostedService(sp => sp.GetRequiredService<MatchRunner>());
 builder.Services.AddSignalR();
 
@@ -32,6 +35,10 @@ builder.WebHost.UseUrls(StageOptions.ListenUrl(builder.Configuration, repoRoot))
 var app = builder.Build();
 var options = app.Services.GetRequiredService<StageOptions>();
 
+// The browser-play port (playPort) serves the players' page and what it needs, and nothing else.
+app.UsePlayGate(options);
+app.UseSameOriginHubs(options);
+
 app.UseDefaultFiles();
 app.UseStaticFiles(new StaticFileOptions
 {
@@ -40,10 +47,13 @@ app.UseStaticFiles(new StaticFileOptions
 });
 
 app.MapHub<StageHub>(StageHub.Route);
+app.MapHub<PlayHub>(PlayRoom.HubRoute);
 app.MapGet("/api/health", (MatchState state) => Results.Ok(new { ok = true, following = state.CurrentGame, chosen = options.Game, lan = options.Lan }));
 app.MapGet("/api/players", () => Results.Ok(PlayerCatalog.Load(options.RepoRoot)));
 app.MapGet("/api/games", () => Results.Ok(MatchState.ListGames(options.RunsDir)));
 app.MapGet("/api/match", (MatchState state) => Results.Ok(state.Snapshot()));
+var board = new Leaderboard.Cache(options.RunsDir, MatchChoices.Fighters.Keys, TimeSpan.FromSeconds(2));
+app.MapGet("/api/leaderboard", () => Results.Ok(board.Get()));
 app.MapControl();
 
 app.Run();

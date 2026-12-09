@@ -6,9 +6,11 @@ namespace GitFighter.Stage;
 /// <summary>
 /// Bridge settings. The outbox comes from gitfighter.config.json at the repo root (the same file
 /// the launcher reads); command-line keys override it: --outbox, --game, --lan, --port, --repo,
-/// --config, --pollMs. Listens on localhost unless lan is true.
+/// --config, --pollMs, --playPort, --playHost. Listens on localhost unless lan is true. With
+/// playPort set (and lan off) it also listens on that port on every interface, for browser play
+/// only: PlayGate lets nothing else through that port.
 /// </summary>
-public sealed record StageOptions(string RepoRoot, string Outbox, string? Game, bool Lan, int Port, int PollMs)
+public sealed record StageOptions(string RepoRoot, string Outbox, string? Game, bool Lan, int Port, int PollMs, int? PlayPort = null, string? PlayHost = null)
 {
     public const int DefaultPort = 5121;
     public const int DefaultPollMs = 150;
@@ -18,7 +20,8 @@ public sealed record StageOptions(string RepoRoot, string Outbox, string? Game, 
     /// <summary>The URL Kestrel listens on: localhost only by default, every interface with lan.</summary>
     public string Url => Lan
         ? string.Create(CultureInfo.InvariantCulture, $"http://0.0.0.0:{Port}")
-        : string.Create(CultureInfo.InvariantCulture, $"http://localhost:{Port}");
+        : string.Create(CultureInfo.InvariantCulture, $"http://localhost:{Port}")
+            + (PlayPort is { } pp ? string.Create(CultureInfo.InvariantCulture, $";http://0.0.0.0:{pp}") : "");
 
     /// <summary>Walks up from <paramref name="start"/> to the folder holding gitfighter.ps1 and players/.</summary>
     public static string? FindRepoRoot(string? start)
@@ -53,7 +56,7 @@ public sealed record StageOptions(string RepoRoot, string Outbox, string? Game, 
         var f = ReadFile(config, repoRoot);
         var lan = ParseBool(config["lan"]) ?? f.Lan ?? false;
         var port = ParsePort(config["port"]) ?? f.Port ?? DefaultPort;
-        return new StageOptions(repoRoot, "", null, lan, port, DefaultPollMs).Url;
+        return new StageOptions(repoRoot, "", null, lan, port, DefaultPollMs, PlayPortFor(config, f, lan, port)).Url;
     }
 
     public static StageOptions From(IConfiguration config, string repoRoot)
@@ -82,16 +85,44 @@ public sealed record StageOptions(string RepoRoot, string Outbox, string? Game, 
             throw new InvalidOperationException($"Not a game name: {game}");
         }
 
+        var lan = ParseBool(config["lan"]) ?? f.Lan ?? false;
+        var port = ParsePort(config["port"]) ?? f.Port ?? DefaultPort;
+        var playHost = config["playHost"] is { Length: > 0 } h ? h.Trim() : f.PlayHost;
+        if (playHost is not null && !IsHostName(playHost))
+        {
+            throw new InvalidOperationException($"playHost must be a host name or address, not '{playHost}'.");
+        }
         return new StageOptions(
             RepoRoot: repoRoot,
             Outbox: outbox,
             Game: string.IsNullOrWhiteSpace(game) ? null : game,
-            Lan: ParseBool(config["lan"]) ?? f.Lan ?? false,
-            Port: ParsePort(config["port"]) ?? f.Port ?? DefaultPort,
-            PollMs: int.TryParse(config["pollMs"], NumberStyles.Integer, CultureInfo.InvariantCulture, out var poll) && poll > 0 ? poll : DefaultPollMs);
+            Lan: lan,
+            Port: port,
+            PollMs: int.TryParse(config["pollMs"], NumberStyles.Integer, CultureInfo.InvariantCulture, out var poll) && poll > 0 ? poll : DefaultPollMs,
+            PlayPort: PlayPortFor(config, f, lan, port),
+            PlayHost: playHost);
     }
 
-    private sealed record FileSettings(string Path, string? Outbox, int? Port, bool? Lan);
+    /// <summary>The browser-play port, if any. It needs lan off and a port of its own.</summary>
+    private static int? PlayPortFor(IConfiguration config, FileSettings f, bool lan, int port)
+    {
+        var pp = ParsePort(config["playPort"]) ?? f.PlayPort;
+        if (pp is null)
+        {
+            return null;
+        }
+        if (lan)
+        {
+            throw new InvalidOperationException("playPort needs lan off: with lan on the whole stage is already open to the network.");
+        }
+        return pp == port ? throw new InvalidOperationException($"playPort must differ from port ({port}).") : pp;
+    }
+
+    /// <summary>Letters, digits, dots, hyphens, or an IPv4 address: what goes into a join link's host.</summary>
+    private static bool IsHostName(string h) =>
+        h.Length is > 0 and <= 253 && h.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-') && !h.StartsWith('-') && !h.StartsWith('.');
+
+    private sealed record FileSettings(string Path, string? Outbox, int? Port, bool? Lan, int? PlayPort = null, string? PlayHost = null);
 
     private static FileSettings ReadFile(IConfiguration config, string repoRoot)
     {
@@ -105,6 +136,8 @@ public sealed record StageOptions(string RepoRoot, string Outbox, string? Game, 
         string? outbox = null;
         int? port = null;
         bool? lan = null;
+        int? playPort = null;
+        string? playHost = null;
         if (root.TryGetProperty("outbox", out var o) && o.ValueKind == JsonValueKind.String)
         {
             outbox = o.GetString();
@@ -119,8 +152,16 @@ public sealed record StageOptions(string RepoRoot, string Outbox, string? Game, 
             {
                 lan = l.GetBoolean();
             }
+            if (s.TryGetProperty("playPort", out var pp) && pp.TryGetInt32(out var ppn))
+            {
+                playPort = ppn is > 0 and < 65536 ? ppn : throw new InvalidOperationException($"playPort must be 1-65535, not {ppn}.");
+            }
+            if (s.TryGetProperty("playHost", out var ph) && ph.ValueKind == JsonValueKind.String)
+            {
+                playHost = ph.GetString();
+            }
         }
-        return new FileSettings(file, outbox, port, lan);
+        return new FileSettings(file, outbox, port, lan, playPort, playHost);
     }
 
     private static int? ParsePort(string? v)

@@ -4,8 +4,9 @@ using System.Text.Json;
 
 namespace GitFighter.Stage;
 
-/// <summary>One match to play: two different fighters, first to, and pace.</summary>
-public sealed record MatchRequest(int FirstTo, string Pace, string Left = "zip", string Right = "bolt");
+/// <summary>One match to play: two different fighters, first to, and pace. Browser: the two
+/// (people) play from their own browsers, through PlayRoom, instead of a script playing for them.</summary>
+public sealed record MatchRequest(int FirstTo, string Pace, string Left = "zip", string Right = "bolt", bool Browser = false);
 
 /// <summary>The fixed choices the settings menu may send. Nothing else is accepted.</summary>
 public static class MatchChoices
@@ -30,8 +31,22 @@ public static class MatchChoices
         return !FirstTo.Contains(m.FirstTo) || !Paces.Contains(m.Pace) ? "Choose first to 3, 5 or 11, and pace normal or fast."
             : !Fighters.ContainsKey(m.Left) || !Fighters.ContainsKey(m.Right) ? "Choose the fighters from zip, bolt, yoyo, michael and ashley."
             : string.Equals(m.Left, m.Right, StringComparison.Ordinal) ? "Choose two different fighters."
+            : m.Browser && !(PlayRoom.IsPerson(m.Left) && PlayRoom.IsPerson(m.Right)) ? "Browser play is for people: pick Michael and Ashley."
             : null;
     }
+
+    /// <summary>
+    /// The referee's timing for people playing from browsers: a window that starts at 1.5 s, shrinks
+    /// by 6 to 12% a hit and never goes under 320 ms (the agents' window has no floor).
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, string> PeopleTiming = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        ["WIN0"] = "1500",
+        ["SHRINK_MIN"] = "0.88",
+        ["SHRINK_MAX"] = "0.94",
+        ["WIN_MIN"] = "320",
+        ["MAXHITS"] = "40",
+    };
 
     /// <summary>Seconds between points (the referee's GAP): Normal is the referee's own default.</summary>
     public static string GapFor(string pace) => pace == "fast" ? "1" : "3";
@@ -48,7 +63,9 @@ public sealed record ControlStatus(
     string? Left,
     string? Right,
     DateTime? StartedUtc,
-    string? LastResult);
+    string? LastResult,
+    bool Waiting = false,
+    LobbyView? Lobby = null);
 
 /// <summary>The outcome of a start or stop. Status is the HTTP status to answer with.</summary>
 public sealed record ControlResult(int Status, string Message, ControlStatus State);
@@ -78,11 +95,18 @@ public sealed partial class MatchRunner : IHostedService, IDisposable
     private string? _lastResult;
     private bool _stopRequested;
     private string _stopReason = "Stopped from the stage";
+    private readonly PlayRoom? _room;
+    private MatchRequest? _waiting;   // a browser match waiting for both players to be ready
 
-    public MatchRunner(StageOptions options, MatchState state, ILogger<MatchRunner> log, string? script = null, bool? isLinux = null, TimeSpan? startWait = null, Func<DateTime>? now = null)
+    public MatchRunner(StageOptions options, MatchState state, ILogger<MatchRunner> log, string? script = null, bool? isLinux = null, TimeSpan? startWait = null, Func<DateTime>? now = null, PlayRoom? room = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         _options = options;
+        _room = room;
+        if (room is not null)
+        {
+            room.BothReady += OnBothReady;
+        }
         _state = state;
         _log = log;
         _script = script ?? Path.Combine(options.RepoRoot, "demos", "codex-vs-grok", "match.sh");
@@ -102,10 +126,7 @@ public sealed partial class MatchRunner : IHostedService, IDisposable
     {
         lock (_lock)
         {
-            var running = _proc is not null || _starting;
-            return new ControlStatus(UnavailableReason is null, UnavailableReason, running,
-                running ? _game : null, running ? _match?.FirstTo : null, running ? _match?.Pace : null,
-                running ? _match?.Left : null, running ? _match?.Right : null, running ? _started : null, _lastResult);
+            return StatusLocked();
         }
     }
 
@@ -120,12 +141,100 @@ public sealed partial class MatchRunner : IHostedService, IDisposable
         {
             return new ControlResult(StatusCodes.Status400BadRequest, problem, Status());
         }
+        if (!match.Browser)
+        {
+            lock (_lock)
+            {
+                if (_waiting is not null && _proc is null && !_starting)
+                {
+                    _waiting = null;
+                    _room?.Close("The stage started another match.");
+                }
+            }
+            return await LaunchAsync(match).ConfigureAwait(false);
+        }
+        if (_room is null)
+        {
+            return new ControlResult(StatusCodes.Status403Forbidden, "Browser play is not set up on this stage.", Status());
+        }
+        lock (_lock)
+        {
+            if (_proc is not null || _starting)
+            {
+                return new ControlResult(StatusCodes.Status409Conflict, $"A match is already running ({_game}). Stop it first.", StatusLocked());
+            }
+            _waiting = match;
+            _room.Open(match.Left, match.Right);   // fresh keys every time; any older lobby is closed
+        }
+        return new ControlResult(StatusCodes.Status200OK,
+            $"Waiting for {MatchChoices.Fighters[match.Left]} and {MatchChoices.Fighters[match.Right]}: send each one their link. The match starts when both press READY.", Status());
+    }
 
+    /// <summary>Both people are ready: start their match.</summary>
+    private void OnBothReady()
+    {
+        MatchRequest? match;
+        lock (_lock)
+        {
+            match = _waiting;
+            if (match is null || _proc is not null || _starting)
+            {
+                match = null;
+            }
+            else
+            {
+                _starting = true;   // claimed here, so a Stop or another start in between waits its turn
+            }
+        }
+        if (match is null)
+        {
+            _room?.End();
+            return;
+        }
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var r = await LaunchAsync(match, claimed: true).ConfigureAwait(false);
+                if (r.Status != StatusCodes.Status200OK)
+                {
+                    _room?.End();
+                }
+            }
+            catch (Exception ex)
+            {
+                Process? started;
+                lock (_lock)
+                {
+                    _starting = false;
+                    started = _proc;
+                    if (started is not null)
+                    {
+                        _stopRequested = true;   // nobody could play it: end it rather than leave it running
+                        _stopReason = "The match could not be set up for its players";
+                    }
+                }
+                if (started is not null)
+                {
+                    Kill(started);
+                }
+                lock (_lock)
+                {
+                    _lastResult = $"The match failed to start: {ex.Message}";
+                }
+                _room?.End();
+                throw;
+            }
+        });
+    }
+
+    private async Task<ControlResult> LaunchAsync(MatchRequest match, bool claimed = false)
+    {
         Process proc;
         string game;
         lock (_lock)
         {
-            if (_proc is not null || _starting)
+            if (!claimed && (_proc is not null || _starting))
             {
                 return new ControlResult(StatusCodes.Status409Conflict, $"A match is already running ({_game}). Stop it first.", StatusLocked());
             }
@@ -165,6 +274,16 @@ public sealed partial class MatchRunner : IHostedService, IDisposable
             psi.Environment["OUTBOX"] = _options.Outbox;
             psi.Environment["G"] = game;
             psi.Environment["GAP"] = MatchChoices.GapFor(match.Pace);
+            psi.Environment.Remove("WIN_MIN");
+            psi.Environment.Remove("BROWSER");
+            if (match.Browser)
+            {
+                foreach (var (k, v) in MatchChoices.PeopleTiming)
+                {
+                    psi.Environment[k] = v;
+                }
+                psi.Environment["BROWSER"] = $"{match.Left} {match.Right}";   // seats played from browsers
+            }
 
             proc = new Process { StartInfo = psi, EnableRaisingEvents = true };
             proc.OutputDataReceived += (_, e) => Keep(e.Data);
@@ -222,6 +341,10 @@ public sealed partial class MatchRunner : IHostedService, IDisposable
                 {
                     _state.Release(game);   // it already ended (OnExited ran first): show it, then let go
                 }
+                else if (match.Browser)
+                {
+                    _room?.Begin(game);   // under the lock: OnExited's End() can only come after it
+                }
             }
             return new ControlResult(StatusCodes.Status200OK,
                 $"Match on: {MatchChoices.Fighters[match.Left]} v {MatchChoices.Fighters[match.Right]}, first to {match.FirstTo}, {match.Pace} pace.", Status());
@@ -263,10 +386,21 @@ public sealed partial class MatchRunner : IHostedService, IDisposable
         lock (_lock)
         {
             proc = _proc;
+            if (proc is null && !_starting && _waiting is not null)
+            {
+                _waiting = null;
+                _room?.Close("The match was called off from the stage.");
+                return new ControlResult(StatusCodes.Status200OK, "Called off: the join links no longer work.", StatusLocked());
+            }
             if (proc is null || _starting)
             {
                 return new ControlResult(StatusCodes.Status409Conflict,
                     _starting ? "The match is still starting. Try Stop again in a moment." : "No match from this stage is running.", StatusLocked());
+            }
+            if (_waiting is not null)
+            {
+                _waiting = null;   // Stop ends a browser match for good: its players cannot restart it
+                _room?.Close("The match was stopped from the stage.");
             }
             _stopRequested = true;
             _stopReason = "Stopped from the stage";
@@ -309,6 +443,7 @@ public sealed partial class MatchRunner : IHostedService, IDisposable
             {
                 _state.Release(game);   // after the final, and even if writing it failed
             }
+            _room?.End();   // a browser match's lobby stays open for a rematch
         }
         LogEnded(_log, game ?? "(none)", _lastResult ?? "");
     }
@@ -368,9 +503,10 @@ public sealed partial class MatchRunner : IHostedService, IDisposable
     private ControlStatus StatusLocked()
     {
         var running = _proc is not null || _starting;
+        var shown = running ? _match : _waiting;
         return new ControlStatus(UnavailableReason is null, UnavailableReason, running,
-            running ? _game : null, running ? _match?.FirstTo : null, running ? _match?.Pace : null,
-                running ? _match?.Left : null, running ? _match?.Right : null, running ? _started : null, _lastResult);
+            running ? _game : null, shown?.FirstTo, shown?.Pace, shown?.Left, shown?.Right, running ? _started : null, _lastResult,
+            Waiting: !running && _waiting is not null, Lobby: _room?.View());
     }
 
     private void Keep(string? line)

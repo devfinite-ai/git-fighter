@@ -1,8 +1,11 @@
 // Settings menu: an arcade fighter select. Pick two fighters, then start or stop their match.
 // Opens by itself when the page loads and no match is on (and gets out of the way if one starts
 // elsewhere), and from the Settings button or the S key; Esc or Close shuts it. Choices (fighters,
-// first to, pace) are kept in localStorage. The server (/api/control) decides whether matches can
-// start here: Linux, localhost, lan off. Once a match starts, stage.js follows it by itself.
+// first to, pace, who plays) are kept in localStorage. The server (/api/control) decides whether
+// matches can start here: Linux, localhost, lan off. Once a match starts, stage.js follows it.
+// Michael v Ashley can be played from browsers: FIGHT! then opens a lobby with each person's join
+// link (GET /api/control/seats), and the match starts when both press READY on their own page.
+// The leaderboard (trophy button, or L) shows wins and losses from the finished matches.
 import { createRig } from './fighter-rig.js';
 
 const KEY = 'gitfighter.settings';
@@ -17,11 +20,13 @@ const FIGHTERS = {
   yoyo: { name: 'Yoyo', agent: 'Claude', color: 'Green' },
 };
 const SIDES = { left: '1P', right: '2P' };
+const PEOPLE = ['michael', 'ashley'];   // the only fighters who can play from a browser
 const QUIET_MS = 15000;   // a match elsewhere counts as on while its last event is newer than this
 
 const $ = (id) => document.getElementById(id);
 const dlg = $('settings'), openBtn = $('open-settings'), form = $('choices'), roster = $('roster');
 const startBtn = $('start'), stopBtn = $('stop'), msg = $('msg'), why = $('why'), title = $('settings-title');
+const lobbyEl = $('lobby'), seatsEl = $('seats'), lobbyNote = $('lobby-note'), boardEl = $('board'), boardBtn = $('open-board');
 const corners = { left: $('left'), right: $('right') };
 const still = matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -34,6 +39,9 @@ let opened = 0;         // counts menu openings: a reply to an earlier opening s
 let auto = false;       // the menu opened by itself, so a match starting elsewhere closes it
 let picks = { left: 'michael', right: 'ashley' };
 let active = 'left';    // the side the next pick is for
+let boardOn = false;    // the leaderboard is showing instead of the fighter select
+let standings = [];     // the last /api/leaderboard answer
+let links = null;       // the lobby's join links: { lobby, playPort, seats }
 
 // ---- Fighters ----------------------------------------------------------------------------
 const rigs = {};        // the two big fighters, by side: { id, rig }
@@ -56,7 +64,9 @@ function buildRoster() {
     const b = document.createElement('button');
     b.type = 'button'; b.className = 'tile'; b.dataset.id = id;
     b.style.setProperty('--c', `var(--${id})`);
-    b.append(document.createElement('canvas'));
+    const rec = document.createElement('span');
+    rec.className = 'rec'; rec.setAttribute('aria-hidden', 'true');
+    b.append(document.createElement('canvas'), rec);
     b.addEventListener('click', () => pick(id));
     roster.append(b);
   }
@@ -111,8 +121,10 @@ function showFighters() {
   for (const b of roster.children) {
     const id = b.dataset.id, side = id === who.left ? 'left' : id === who.right ? 'right' : null;
     b.classList.toggle('p1', side === 'left'); b.classList.toggle('p2', side === 'right');
-    b.setAttribute('aria-label', label(id) + (side ? `, ${SIDES[side]}` : ''));
-    b.title = label(id);
+    const st = standings.find((x) => x.id === id), rec = st && st.played ? `${st.wins}-${st.losses}` : '';
+    b.querySelector('.rec').textContent = rec;
+    b.setAttribute('aria-label', label(id) + (side ? `, ${SIDES[side]}` : '') + (rec ? `, record ${st.wins} won ${st.losses} lost` : ''));
+    b.title = label(id) + (rec ? `: ${st.wins} won, ${st.losses} lost` : '');
     b.disabled = locked;
   }
 }
@@ -142,12 +154,15 @@ function loadChoices() {
   form.querySelector(`input[name=pace][value="${p}"]`).checked = true;
   const known = (id) => Object.hasOwn(FIGHTERS, id);
   if (known(saved.left) && known(saved.right) && saved.left !== saved.right) picks = { left: saved.left, right: saved.right };
+  form.querySelector(`input[name=browser][value="${saved.browser ? 'yes' : 'no'}"]`).checked = true;
 }
+const people = () => PEOPLE.includes(picks.left) && PEOPLE.includes(picks.right);
 function choices() {
-  return { firstTo: Number(form.elements.firstTo.value), pace: form.elements.pace.value, ...picks };
+  return { firstTo: Number(form.elements.firstTo.value), pace: form.elements.pace.value, ...picks, browser: people() && form.elements.browser.value === 'yes' };
 }
 function saveChoices() {
-  try { localStorage.setItem(KEY, JSON.stringify(choices())); } catch { /* private mode: not remembered */ }
+  const c = { ...choices(), browser: form.elements.browser.value === 'yes' };   // remembered even while a pick makes it moot
+  try { localStorage.setItem(KEY, JSON.stringify(c)); } catch { /* private mode: not remembered */ }
 }
 
 // ---- Talking to the server ---------------------------------------------------------------
@@ -173,13 +188,39 @@ async function call(method, path, body) {
   return data;
 }
 
+let refreshing = false;
 async function refresh() {
+  if (refreshing) return;   // never apply an older answer after a newer one
+  refreshing = true;
+  try { await refreshNow(); } finally { refreshing = false; }
+}
+let actions = 0;   // Start and Stop bump this: a poll sent before one must not undo its answer
+async function refreshNow() {
+  const asked = actions;
   const r = await call('GET', '/api/control');
+  if (asked !== actions) return;
   if (r.message === LOST) { render(); return; }
+  const wasWaiting = !!(state && state.waiting);
   state = r;
   if (error === LOST) error = '';   // the server is back: that one message no longer holds
+  if (state.waiting) await loadLinks(); else links = null;
   render();
+  if (wasWaiting && state.running && dlg.open && !boardOn) { dlg.close(); return; }   // both pressed READY: watch it
   if (auto && dlg.open && !busy && await matchOn() && auto && !busy) dlg.close();   // never cover a match
+}
+
+// The join links carry keys, so the server gives them only to this page on this computer.
+async function loadLinks() {
+  if (links && state.lobby && links.lobby === state.lobby.id) return;
+  const r = await call('GET', '/api/control/seats');
+  links = r.ok ? { lobby: state.lobby && state.lobby.id, playPort: r.playPort, seats: r.seats } : null;
+}
+
+async function loadBoard() {
+  try {
+    const res = await fetch('/api/leaderboard', { cache: 'no-store' });
+    if (res.ok) standings = await res.json();
+  } catch { /* keep the last one */ }
 }
 
 // Is any match on: this server's, or one started elsewhere that the stage is following?
@@ -199,6 +240,12 @@ function say(text, kind = '') {
 function clearMessages() { error = ''; notice = ''; }
 
 function render() {
+  const hiddenBefore = form.hidden;
+  renderNow();
+  // Tiles drawn while the form was hidden (lobby, leaderboard) have no size: draw them again.
+  if (hiddenBefore && !form.hidden && dlg.open) requestAnimationFrame(drawTiles);
+}
+function renderNow() {
   const running = !!(state && state.running);
   openBtn.classList.toggle('running', running);
   openBtn.setAttribute('aria-label', running ? 'Settings: a match is running' : 'Settings');
@@ -210,22 +257,110 @@ function render() {
     return;
   }
   if (!state) return;
-  title.textContent = !state.available ? 'SETTINGS' : running ? 'MATCH ON!' : 'SELECT YOUR FIGHTER';
-  if (!state.available) {
-    why.textContent = state.reason || 'Matches cannot be started from this stage.';
-    why.hidden = false; form.hidden = true;
+  boardBtn.setAttribute('aria-pressed', String(boardOn));
+  boardEl.hidden = !boardOn;
+  if (boardOn) {
+    title.textContent = 'LEADERBOARD';
+    why.hidden = true; form.hidden = true; lobbyEl.hidden = true;
+    drawBoard();
+    say('');
     return;
   }
-  why.hidden = true; form.hidden = false;
+  const waiting = !!state.waiting && !running;
+  title.textContent = !state.available ? 'SETTINGS' : running ? 'MATCH ON!' : waiting ? 'GET READY!' : 'SELECT YOUR FIGHTER';
+  if (!state.available) {
+    why.textContent = state.reason || 'Matches cannot be started from this stage.';
+    why.hidden = false; form.hidden = true; lobbyEl.hidden = true;
+    return;
+  }
+  why.hidden = true;
+  form.hidden = waiting; lobbyEl.hidden = !waiting;
+  if (waiting) { drawLobby(); if (!busy) say(error || notice || '', error ? 'bad' : ''); return; }
+  const both = people();
+  const who = $('who-plays');
+  who.title = both ? '' : 'Browser play is for people: pick Michael and Ashley';
+  if (!both) form.querySelector('input[name=browser][value=no]').checked = true;
   startBtn.hidden = running; stopBtn.hidden = !running;
   startBtn.disabled = busy; stopBtn.disabled = busy;
   for (const i of form.querySelectorAll('input')) i.disabled = running || busy;
+  who.querySelector('input[value=yes]').disabled = !both || running || busy;
   if (busy) return;
   if (error) say(error, 'bad');
   else if (running) say(`First to ${state.firstTo}, ${state.pace} pace. Close this to watch.`);
   else if (notice) say(notice);
   else if (/exit code|failed/.test(state.lastResult || '')) say(`Last match: ${state.lastResult}`, 'bad');
+  else if (form.elements.browser.value === 'yes' && both) say('FIGHT! makes a join link for each of you.');
   else say(`Choose ${SIDES[active]}`);
+}
+
+function drawBoard() {
+  const rows = $('board-rows');
+  rows.replaceChildren();
+  standings.forEach((s, i) => {
+    const tr = document.createElement('tr');
+    if (i === 0 && s.wins > 0) tr.className = 'top';
+    const cells = [String(i + 1), FIGHTERS[s.id] ? label(s.id) : s.id, String(s.wins), String(s.losses), (s.pointsFor - s.pointsAgainst > 0 ? '+' : '') + (s.pointsFor - s.pointsAgainst)];
+    cells.forEach((text, n) => {
+      const td = document.createElement('td');
+      td.textContent = text;
+      if (n === 1) { td.className = 'f'; td.style.setProperty('--c', `var(--${s.id})`); }
+      tr.append(td);
+    });
+    rows.append(tr);
+  });
+  $('board-note').textContent = standings.some((s) => s.played)
+    ? 'Finished matches in this stage\'s outbox. Stopped matches don\'t count.'
+    : 'No finished matches yet. Play one and it shows up here.';
+}
+
+let lobbyDrawn = '';
+function drawLobby() {
+  const seats = (state.lobby && state.lobby.seats) || [];
+  // Rebuilt only when something changed, so a selection or a click on a link is not lost.
+  const sig = JSON.stringify([seats, links, state.firstTo, state.pace]);
+  if (sig === lobbyDrawn) return;
+  lobbyDrawn = sig;
+  const keep = seatsEl.querySelector(':focus') ? seatsEl.querySelector(':focus').dataset.k : null;
+  seatsEl.replaceChildren();
+  for (const s of seats) {
+    const link = links && links.seats.find((x) => x.side === s.side);
+    const li = document.createElement('li');
+    li.style.setProperty('--c', `var(--${s.id})`);
+    const who = document.createElement('span'); who.className = 'who'; who.textContent = `${SIDES[s.side]} ${s.name}`;
+    const st = document.createElement('span');
+    st.className = 'st' + (s.ready ? ' ready' : s.joined ? ' joined' : '');
+    st.textContent = s.ready ? 'READY' : s.joined ? 'joined' : 'not joined';
+    li.append(who, st);
+    if (link) {
+      const shown = link.network || link.local;
+      const code = document.createElement('code'); code.className = 'link'; code.textContent = shown;
+      const acts = document.createElement('div'); acts.className = 'acts';
+      const copy = document.createElement('button'); copy.type = 'button'; copy.dataset.k = `copy-${s.side}`;
+      copy.textContent = `Copy ${s.name}'s link`;
+      copy.addEventListener('click', async () => {
+        try { await navigator.clipboard.writeText(shown); notice = `Copied ${s.name}'s link.`; }
+        catch { notice = 'Could not copy: select the link and copy it.'; }
+        error = ''; render();
+      });
+      const here = document.createElement('a'); here.href = link.local; here.target = '_blank'; here.rel = 'noopener noreferrer'; here.dataset.k = `open-${s.side}`;
+      here.textContent = `Play as ${s.name} here`;
+      acts.append(copy, here);
+      li.append(code, acts);
+    }
+    seatsEl.append(li);
+  }
+  if (keep) { const el = seatsEl.querySelector(`[data-k="${keep}"]`); if (el) el.focus(); }
+  const remote = links && links.seats.some((x) => x.network);
+  const all = seats.length && seats.every((x) => x.ready);
+  lobbyNote.textContent = (all ? 'Both ready: starting ... ' : `First to ${state.firstTo}, ${state.pace} pace. The match starts when both press READY on their page. `)
+    + (remote ? 'Links work on this network only.' : 'These links work on this computer only. To play from another device, start the stage with --playPort 5122.');
+}
+
+function showBoard(on) {
+  boardOn = on;
+  clearMessages();
+  render();
+  if (on) loadBoard().then(() => { drawTiles(); render(); });
 }
 
 // ---- Actions -----------------------------------------------------------------------------
@@ -234,9 +369,11 @@ async function start(ev) {
   if (busy) return;
   saveChoices();
   clearMessages();
+  actions++;
   busy = true; say('Get ready ...'); render();
   const asked = opened;
   const r = await call('POST', '/api/control/start', choices());
+  actions++;
   busy = false;
   if (r.state) state = r.state;
   if (asked === opened && dlg.open && !r.ok) error = r.message || 'The match did not start.';
@@ -247,9 +384,11 @@ async function start(ev) {
 async function stop() {
   if (busy) return;
   clearMessages();
+  actions++;
   busy = true; say('Stopping the match ...'); render();
   const asked = opened;
   const r = await call('POST', '/api/control/stop');
+  actions++;
   busy = false;
   if (r.state) state = r.state;
   if (asked === opened && dlg.open) { if (r.ok) notice = r.message; else error = r.message || 'Could not stop the match.'; }
@@ -265,6 +404,7 @@ function open(byItself = false) {
   dlg.showModal();
   render();
   drawTiles();
+  loadBoard().then(render);
   if (!looping) { looping = true; requestAnimationFrame(animate); }
   refresh();
   const first = !form.hidden && !startBtn.hidden ? roster.querySelector('.p1') : $('close-settings');
@@ -280,16 +420,26 @@ async function openFirst() {
 buildRoster();
 loadChoices();
 form.addEventListener('submit', start);
-form.addEventListener('change', saveChoices);
+form.addEventListener('change', () => { saveChoices(); render(); });
 stopBtn.addEventListener('click', stop);
+$('call-off').addEventListener('click', stop);
+boardBtn.addEventListener('click', () => showBoard(!boardOn));
 openBtn.addEventListener('click', () => open());
 for (const side of Object.keys(SIDES)) corners[side].addEventListener('click', () => { active = side; clearMessages(); render(); });
 $('close-settings').addEventListener('click', () => dlg.close());
-dlg.addEventListener('close', () => { clearMessages(); openBtn.focus(); });
+dlg.addEventListener('close', () => { clearMessages(); boardOn = false; openBtn.focus(); });
 window.addEventListener('resize', () => { if (dlg.open) drawTiles(); });
 window.addEventListener('keydown', (k) => {
-  if (k.ctrlKey || k.metaKey || k.altKey || dlg.open) return;
+  if (k.ctrlKey || k.metaKey || k.altKey) return;
+  const l = k.key === 'l' || k.key === 'L';
+  if (dlg.open) {
+    if (l && !(k.target instanceof HTMLInputElement)) { k.preventDefault(); showBoard(!boardOn); }
+    return;
+  }
   if (k.key === 's' || k.key === 'S') { k.preventDefault(); open(); }
+  if (l) { k.preventDefault(); open(); showBoard(true); }
 });
 openFirst();
-setInterval(refresh, 2500);
+// Every 2.5 s, or every half second while a lobby waits for its players.
+let ticks = 0;
+setInterval(() => { ticks++; if ((state && state.waiting) || ticks % 5 === 0) refresh(); }, 500);

@@ -130,6 +130,32 @@ Settings button) to bring it back. Stop ends the match, players included, and so
 stage. Linux and localhost only: with `lan` on, or on Windows, the menu explains why it cannot
 start one.
 
+The trophy button (or **L**) shows the **leaderboard**: wins and losses for every fighter, from the
+finished matches in the outbox (stopped ones don't count), ranked by wins minus losses. Each fighter's
+record is also on its tile.
+
+### Play it yourself, from a browser
+
+Michael v Ashley can be played by two people, each on their own phone or computer. Start the stage
+with a play port as well:
+
+```bash
+dotnet run --project src/GitFighter.Stage -- --repo "$PWD" --outbox /tmp/gitfighter --port 5121 --playPort 5122
+```
+
+Open http://localhost:5121 on the computer running it, pick Michael and Ashley, choose **Browsers**
+under "Played by", then FIGHT! The lobby shows a link for each player: copy it to them, or open
+it here. Each opens a page with a big **HIT!** button; when both press READY, the match starts.
+Tap HIT (or press Space or Enter) when the ball comes to you, inside the window. Pressing before
+the ball arrives locks you out for a moment, so holding the button down doesn't work. The window
+starts at 1.5 s and shrinks every hit, but never below 320 ms. When it ends, both press READY for
+a rematch with the same links.
+
+The play port is open to your local network but serves only the player page, and each link carries a
+random key that works for that one lobby. Starting and stopping matches, and the links themselves,
+stay on the computer running the stage. Without `--playPort` the links work on that computer only.
+`--playHost <name>` sets the address the links use (the stage picks its first network address).
+
 **Needs:** Bash 5, GNU coreutils, awk and Python 3.8 or later. The stage also needs the .NET 10
 SDK.
 
@@ -204,8 +230,10 @@ dotnet test src/GitFighter.slnx       # the stage, any OS
 
 ## Good to know
 
-- The stage listens on localhost only, unless you turn on `lan`. It has no sign-in. Its Start and
-  Stop accept only the fixed choices, only from its own localhost page, and never with `lan` on.
+- The stage listens on localhost only, unless you turn on `lan`, or set `playPort` for browser
+  play (that port serves only the player page, and acting as a player needs that seat's key). It
+  has no sign-in. Its Start and Stop accept only the fixed choices, only from its own localhost
+  page, and never with `lan` on.
 - Game data stays in the outbox, never in this repo.
 - The repo holds no credentials. On Windows, `-SignIn yoyo` saves a Claude token outside the
   repo, encrypted for your Windows account.
