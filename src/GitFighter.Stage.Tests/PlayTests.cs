@@ -16,6 +16,7 @@ namespace GitFighter.Stage.Tests;
 /// and (Linux) a whole Michael v Ashley match played by two test pages over /play-hub, with the
 /// real match script and referee.
 /// </summary>
+[Collection(PlayAlone.Name)]
 public sealed class PlayTests : IDisposable
 {
     private const string Origin = "http://localhost";
@@ -97,12 +98,14 @@ public sealed class PlayTests : IDisposable
     }
 
     [Theory]
-    [InlineData("{\"firstTo\":3,\"pace\":\"fast\",\"left\":\"zip\",\"right\":\"ashley\",\"browser\":true}")]
-    [InlineData("{\"firstTo\":3,\"pace\":\"fast\",\"left\":\"michael\",\"right\":\"bolt\",\"browser\":true}")]
+    [InlineData("{\"firstTo\":3,\"pace\":\"fast\",\"left\":\"zip\",\"right\":\"bolt\",\"browser\":true}")]
+    [InlineData("{\"firstTo\":5,\"pace\":\"fast\",\"left\":\"michael\",\"right\":\"bolt\",\"browser\":true,\"mode\":\"duel\"}")]
+    [InlineData("{\"firstTo\":2,\"pace\":\"fast\",\"left\":\"michael\",\"right\":\"bolt\",\"browser\":true,\"mode\":\"rally\"}")]
+    [InlineData("{\"firstTo\":2,\"pace\":\"fast\",\"left\":\"michael\",\"right\":\"bolt\",\"browser\":true,\"mode\":\"boxing\"}")]
     [InlineData("{\"firstTo\":3,\"pace\":\"fast\",\"left\":\"michael\",\"right\":\"ashley\",\"browser\":\"yes\"}")]
     [InlineData("{\"firstTo\":3,\"pace\":\"fast\",\"left\":\"michael\",\"right\":\"ashley\",\"browser\":true,\"x\":1}")]
     [InlineData("{\"firstTo\":3,\"pace\":\"fast\",\"left\":\"michael\",\"browser\":true,\"x\":1}")]
-    public async Task BrowserPlayIsOnlyForPeople(string json)
+    public async Task BrowserPlayNeedsAPersonAndValidChoices(string json)
     {
         using var http = Factory().CreateClient();
         var (code, body) = await Post(http, "/api/control/start", json);
@@ -416,6 +419,157 @@ public sealed class PlayTests : IDisposable
         await Task.WhenAll(players.Select(p => p.ContinueWith(_ => { }, TaskScheduler.Default)));
     }
 
+    [Fact]
+    public async Task APersonFightsAnAgentInADuel()
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            return;
+        }
+        var f = Factory();
+        using var http = f.CreateClient();
+        var (code, body) = await Post(http, "/api/control/start",
+            "{\"firstTo\":1,\"pace\":\"fast\",\"left\":\"michael\",\"right\":\"zip\",\"browser\":true,\"mode\":\"duel\"}");
+        Assert.Equal(HttpStatusCode.OK, code);
+        var agent = body.GetProperty("state").GetProperty("lobby").GetProperty("seats").EnumerateArray().Single(s => s.GetProperty("id").GetString() == "zip");
+        Assert.True(agent.GetProperty("agent").GetBoolean());
+        Assert.True(agent.GetProperty("ready").GetBoolean());   // an agent is always ready
+
+        // Only the person gets a link.
+        var links = (await http.GetFromJsonAsync<JsonElement>("/api/control/seats")).GetProperty("seats").EnumerateArray().ToList();
+        Assert.Equal("michael", Assert.Single(links).GetProperty("id").GetString());
+        var key = links[0].GetProperty("local").GetString()!.Split("#k=")[1];
+
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(240));
+        await using var michael = await HubClient.ConnectAsync(f, PlayRoom.HubRoute, cts.Token);
+        Assert.True((await michael.InvokeAsync("Join", cts.Token, key)).GetProperty("ok").GetBoolean());
+        await michael.InvokeAsync("Ready", cts.Token, key, true);   // that is enough: the match starts
+
+        JsonElement status = default;
+        for (var i = 0; i < 100; i++)
+        {
+            status = await http.GetFromJsonAsync<JsonElement>("/api/control");
+            if (status.GetProperty("running").GetBoolean() && status.GetProperty("lobby").GetProperty("playing").GetBoolean())
+            {
+                break;
+            }
+            await Task.Delay(100);
+        }
+        Assert.Equal("duel", status.GetProperty("mode").GetString());
+        var game = status.GetProperty("game").GetString()!;
+        var events = Path.Combine(_outbox, "runs", game, MatchState.FileName);
+        bool Over() => File.Exists(events) && File.ReadAllText(events).Contains("\"type\":\"final\"", StringComparison.Ordinal);
+
+        var results = new List<string>();
+        var quickMisses = 0;
+        var notCounted = 0;
+        var blocking = Task.Run(async () =>
+        {
+            while (!cts.IsCancellationRequested)
+            {
+                var strike = await michael.NextAsync("incoming", cts.Token);
+                var took = System.Diagnostics.Stopwatch.StartNew();
+                var delivery = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - strike.GetProperty("at").GetInt64();
+                Assert.True(strike.GetProperty("windowMs").GetInt32() >= 320);
+                await Task.Delay(40, cts.Token);   // a quick person: blocks everything
+                var r = await michael.InvokeAsync("Hit", cts.Token, key);
+                var result = r.GetProperty("result").GetString()!;
+                lock (results)
+                {
+                    results.Add($"{result}({strike.GetProperty("hit").GetInt32()}:{strike.GetProperty("leftMs").GetInt32()}/{strike.GetProperty("windowMs").GetInt32()}, delivered in {delivery} ms, pressed {took.ElapsedMilliseconds} ms later)");
+                    // From the server sending it to the press reaching the server: under 150 ms is
+                    // quick, and a quick press inside the window must count.
+                    if (result != "hit" && delivery + took.ElapsedMilliseconds < 150)
+                    {
+                        quickMisses++;   // a quick press that did not count: unfair
+                    }
+                    if (result != "hit")
+                    {
+                        notCounted++;
+                    }
+                }
+            }
+        });
+        while (!Over() && !cts.IsCancellationRequested)
+        {
+            await Task.Delay(200);
+        }
+        Assert.True(Over(), "the duel did not finish");
+        var lines = File.ReadLines(events).Select(l => JsonDocument.Parse(l).RootElement).ToList();
+        Assert.Equal("duel", lines[0].GetProperty("mode").GetString());
+        var final = lines[^1];
+        Assert.Equal("michael", final.GetProperty("winner").GetString());
+        Assert.Equal(0, final.GetProperty("hp").GetProperty("right").GetInt32());
+        Assert.Contains(lines, e => e.GetProperty("type").GetString() == "ko");
+        // Michael never let a strike land; the agent answered at human speed, not in a few ms.
+        var strikes = lines.Where(e => e.GetProperty("type").GetString() == "strike").ToList();
+        var landed = strikes.Where(e => e.GetProperty("player").GetString() == "michael" && e.GetProperty("result").GetString() == "hit").ToList();
+        string said;
+        lock (results)
+        {
+            said = string.Join(",", results);
+        }
+        // Every quick press counts. A strike lands on Michael only when this machine was too busy to
+        // press in time (then the referee is right to call it late): never more than those.
+        Assert.True(quickMisses == 0 && landed.Count <= notCounted,
+            $"strikes landed on michael: {string.Join(" | ", landed.Select(e => e.GetRawText()))}; presses: {said}");
+        var zipTimes = strikes.Where(e => e.GetProperty("player").GetString() == "zip" && e.GetProperty("ms").ValueKind == JsonValueKind.Number)
+            .Select(e => e.GetProperty("ms").GetInt32()).ToList();
+        Assert.NotEmpty(zipTimes);
+        Assert.True(zipTimes.Average() > 150, $"zip answered in {zipTimes.Average()} ms on average");
+        await cts.CancelAsync();
+        await blocking.ContinueWith(_ => { }, TaskScheduler.Default);
+    }
+
+    [Fact]
+    public async Task AnAgentReturnsThePersonsBallsInABrowserRally()
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            return;
+        }
+        var f = Factory();
+        using var http = f.CreateClient();
+        var (code, _) = await Post(http, "/api/control/start",
+            "{\"firstTo\":3,\"pace\":\"fast\",\"left\":\"michael\",\"right\":\"bolt\",\"browser\":true,\"mode\":\"rally\"}");
+        Assert.Equal(HttpStatusCode.OK, code);
+        var key = (await http.GetFromJsonAsync<JsonElement>("/api/control/seats")).GetProperty("seats")[0]
+            .GetProperty("local").GetString()!.Split("#k=")[1];
+
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        await using var michael = await HubClient.ConnectAsync(f, PlayRoom.HubRoute, cts.Token);
+        Assert.True((await michael.InvokeAsync("Join", cts.Token, key)).GetProperty("ok").GetBoolean());
+        await michael.InvokeAsync("Ready", cts.Token, key, true);
+        var returning = Task.Run(async () =>
+        {
+            while (!cts.IsCancellationRequested)
+            {
+                await michael.NextAsync("incoming", cts.Token);
+                await Task.Delay(40, cts.Token);
+                await michael.InvokeAsync("Hit", cts.Token, key);
+            }
+        });
+
+        // Bolt, at human speed, returns Michael's balls: the rally counts its replies.
+        string? game = null;
+        bool BoltHit() => game is not null && File.Exists(Path.Combine(_outbox, "runs", game, MatchState.FileName))
+            && File.ReadLines(Path.Combine(_outbox, "runs", game, MatchState.FileName))
+                .Any(l => l.Contains("\"type\":\"hit\"", StringComparison.Ordinal) && l.Contains("\"player\":\"bolt\"", StringComparison.Ordinal));
+        while (!cts.IsCancellationRequested && !BoltHit())
+        {
+            game ??= (await http.GetFromJsonAsync<JsonElement>("/api/control")).GetProperty("game").GetString();
+            await Task.Delay(200);
+        }
+        Assert.True(BoltHit(), "Bolt never returned a ball");
+        var hits = File.ReadLines(Path.Combine(_outbox, "runs", game!, MatchState.FileName))
+            .Select(l => JsonDocument.Parse(l).RootElement)
+            .Where(e => e.GetProperty("type").GetString() == "hit" && e.GetProperty("player").GetString() == "bolt").ToList();
+        Assert.All(hits, e => Assert.True(e.GetProperty("ms").GetInt32() > 100));   // human speed, not a few ms
+        await Post(http, "/api/control/stop", null);
+        await cts.CancelAsync();
+        await returning.ContinueWith(_ => { }, TaskScheduler.Default);
+    }
+
     /// <summary>A SignalR JSON-protocol client over a raw WebSocket, like wwwroot/signalr-lite.js.</summary>
     private sealed class HubClient : IAsyncDisposable
     {
@@ -541,4 +695,12 @@ public sealed class PlayTests : IDisposable
             await _reader.ConfigureAwait(false);
         }
     }
+}
+
+/// <summary>The play tests time real presses against the referee: run them on their own, not while
+/// other tests load the machine, or a 40 ms press can take long enough to be called late.</summary>
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class PlayAlone
+{
+    public const string Name = "Play tests, alone";
 }

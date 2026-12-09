@@ -2,7 +2,8 @@
 // match so far, then "event" per new line; contract in docs/EVENTS.md) and plays them back at
 // broadcast speed: each event becomes a few timed actions (serve, ball flight, swing, miss,
 // score). Rallies are slowed so every hit time can be read; a backlog plays faster.
-// Fighters are drawn only through the rig interface in fighter-rig.js.
+// Fighters are drawn only through the rig interface in fighter-rig.js. A duel (mode "duel") is a
+// fight instead: the fighters face off in the middle, with health bars, strikes, blocks and KOs.
 import { HubConnection } from './signalr-lite.js';
 import { createRig, drawGem, stageColor } from './fighter-rig.js';
 
@@ -17,6 +18,7 @@ const FLOOR = 606;
 const INK = '#1d1030';
 const FAT = "'Arial Black', 'Segoe UI Black', 'Archivo Black', Impact, sans-serif";
 const GEMS = ['#ff4d6d', '#ffd23f', '#52e0ff', '#7dff8a', '#c77dff'];
+const DUEL_X = { left: 455, right: 825 };   // where the fighters stand in a duel
 
 const canvas = document.getElementById('stage');
 const ctx = canvas.getContext('2d');
@@ -40,6 +42,7 @@ function newView() {
     scores: { left: 0, right: 0 }, point: 0, w0: 300, strip: [], status: 'Waiting for a game ...',
     balls: [], gate: null, hits: [], recent: [], labels: [], banner: null, title: null,
     thinking: { left: false, right: false }, holder: null, gems: [],
+    hp: { left: 100, right: 100 }, maxHp: 100, round: 0, off: { left: 0, right: 0 }, shake: 0, sparks: [],
   };
 }
 
@@ -63,7 +66,8 @@ function onReplay(snap) {
   if (snap.epoch !== match.epoch) resetMatch(snap.epoch, snap.game);
   for (const e of snap.events) addEvent(e.seq, e.data);
   let lastServe = 0;
-  for (const [seq, d] of match.events) if (d.type === 'serve' && seq > lastServe) lastServe = seq;
+  const starts = (d) => d.type === 'serve' || d.type === 'round' || (d.type === 'strike' && d.hit === 1);
+  for (const [seq, d] of match.events) if (starts(d) && seq > lastServe) lastServe = seq;
   fastForward(lastServe - 1);
   if (isStopped(match.events.get(match.maxSeq))) endNow();
 }
@@ -96,7 +100,7 @@ function fastForward(seq) {
     for (const a of plan(match.events.get(match.next))) { a.start && a.start(); a.update && a.update(1); a.end && a.end(); }
     match.next++;
   }
-  view.balls = []; view.labels = []; view.gems = []; view.title = null;
+  view.balls = []; view.labels = []; view.gems = []; view.title = null; view.shake = 0; view.sparks = [];
 }
 
 // Replay the whole match from the first event at broadcast speed (key R).
@@ -114,13 +118,18 @@ const nameOf = (s) => { const p = players.get(view.ids[s]); return p ? p.name.to
 const colorOf = (s) => { const p = players.get(view.ids[s]); return p ? stageColor(p.color) : '#ccc'; };
 const fmt = (ms) => (ms == null ? '-' : ms >= 1000 ? `${(ms / 1000).toFixed(2)} s` : `${ms} ms`);
 const act = (dur, o = {}) => ({ dur, t: 0, ...o });
+const duel = () => view.mode === 'duel';
+const dirOf = (s) => (s === 'left' ? 1 : -1);
+// Where a fighter stands: by the table in a rally, face to face in a duel (plus any lunge or knockback).
+const feet = (s) => (duel() ? { x: DUEL_X[s] + view.off[s], y: FEET[s].y } : FEET[s]);
+function spark(s, color) { if (!quiet) view.sparks.push({ x: feet(s).x, y: FEET[s].y - 190, color, age: 0 }); }
 
 // Gems burst out of a fighter who misses, bounce, then fly to whoever won the point.
 function burstGems(s, n = 16) {
   if (quiet) return;
   const dir = s === 'left' ? 1 : -1;
   for (let i = 0; i < n; i++) {
-    view.gems.push({ x: FEET[s].x, y: FEET[s].y - 130, vx: dir * (40 + Math.random() * 330), vy: -260 - Math.random() * 380,
+    view.gems.push({ x: feet(s).x, y: FEET[s].y - 130, vx: dir * (40 + Math.random() * 330), vy: -260 - Math.random() * 380,
       r: 9 + Math.random() * 9, color: GEMS[i % GEMS.length], rot: 0, spin: (Math.random() - 0.5) * 8, age: 0, to: null, rest: 0.8 + Math.random() * 0.7 });
   }
 }
@@ -128,7 +137,7 @@ function moveGems(dt) {
   for (const g of view.gems) {
     g.age += dt;
     if (g.to && g.age > g.rest) {
-      const tx = FEET[g.to].x, ty = FEET[g.to].y - 150, k = Math.min(1, dt * 5);
+      const tx = feet(g.to).x, ty = FEET[g.to].y - 150, k = Math.min(1, dt * 5);
       g.x += (tx - g.x) * k; g.y += (ty - g.y) * k;
       if (Math.hypot(tx - g.x, ty - g.y) < 40) g.age = 99;
     } else {
@@ -143,7 +152,8 @@ function moveGems(dt) {
 function label(s, text, color, dy = 0, size = 26, slot = 'main') {
   const p = PADDLE[s];
   view.labels = view.labels.filter((l) => !(l.s === s && l.slot === slot));
-  view.labels.push({ s, slot, x: s === 'left' ? p.x + 190 : p.x - 190, y: p.y - 130 + dy, text, color, size, age: 0, ttl: 1.6 });
+  const x = duel() ? DUEL_X[s] + dirOf(s) * -40 : s === 'left' ? p.x + 190 : p.x - 190;
+  view.labels.push({ s, slot, x, y: duel() ? 300 + dy : p.y - 130 + dy, text, color, size, age: 0, ttl: 1.6 });
 }
 function arc(from, to, p, height = 120) {
   return { x: from.x + (to.x - from.x) * p, y: from.y + (to.y - from.y) * p - height * Math.sin(Math.PI * p) };
@@ -157,9 +167,12 @@ function plan(e) {
         view = newView();
         view.status = keep;
         view.mode = e.mode; view.target = e.target; view.w0 = e.window_ms || 300;
+        view.maxHp = e.hp || 100; view.hp = { left: view.maxHp, right: view.maxHp };
         view.ids = { left: e.left, right: e.right };
         view.rigs = { left: createRig(players.get(e.left)), right: createRig(players.get(e.right)) };
-        view.title = { text: 'GAME ON', sub: `${nameOf('left')}  vs  ${nameOf('right')}  -  first to ${e.target}, win by 2` };
+        view.title = e.mode === 'duel'
+          ? { text: 'DUEL', sub: `${nameOf('left')}  vs  ${nameOf('right')}  -  ${e.target} round${e.target === 1 ? '' : 's'} to win` }
+          : { text: 'GAME ON', sub: `${nameOf('left')}  vs  ${nameOf('right')}  -  first to ${e.target}, win by 2` };
         view.status = `${(e.mode || '').toUpperCase()} - ${e.game || ''}`;
       },
       end() { view.title = null; },
@@ -272,10 +285,79 @@ function plan(e) {
       return steps;
     }
 
+    case 'round': return [act(1500, {
+      start() {
+        view.round = e.round; view.hp = { ...e.hp }; view.scores = { ...e.scores }; view.hits = []; view.gate = null;
+        view.off = { left: 0, right: 0 };
+        view.title = { text: `ROUND ${e.round}`, sub: 'FIGHT!' };
+        view.status = `Round ${e.round}: fight!`;
+      },
+      end() { view.title = null; },
+    })];
+
+    case 'strike': {
+      // e.attacker strikes e.player, who blocks (in time), counters (fast), or takes the hit.
+      const a = side(e.attacker) || 'left', d = other(a);
+      const dur = Math.min(1400, Math.max(520, 420 + (e.ms == null ? e.window_ms : e.ms) * 0.6));
+      let answered = false;
+      return [act(dur, {
+        start() { if (e.hit === 1) view.hits = []; view.point = e.exchange; view.gate = { s: d, win: e.window_ms }; fire(a, 'swing'); },
+        update(p) {
+          view.off[a] = dirOf(a) * 130 * Math.sin(Math.PI * Math.min(1, p * 1.25));   // lunge in, then back
+          if (!answered && p >= 0.55) {
+            answered = true;
+            if (e.result === 'counter') { fire(d, 'swing'); view.off[d] = dirOf(d) * 60; }
+          }
+        },
+        end() {
+          view.hp = { ...e.hp }; view.gate = null; view.off[a] = 0;
+          const t = e.ms == null ? null : fmt(e.ms);
+          if (e.result === 'hit') {
+            fire(d, 'miss'); burstGems(d, 10); view.shake = 0.35; view.off[d] = -dirOf(d) * 70; spark(d, '#ff4d6d');
+            label(d, `-${e.damage}`, '#ff6b6b', 0, 34);
+            label(d, t == null ? 'NO BLOCK' : `TOO LATE ${t}`, '#bbb', 36, 20, 'sub');
+          } else if (e.result === 'counter') {
+            spark(a, '#ffe14d'); view.off[a] = -dirOf(a) * 40;
+            label(d, `COUNTER ${t}`, '#ffe14d', 0, 28);
+            label(a, `-${e.damage}`, '#ff6b6b', 36, 24, 'sub');
+          } else {
+            spark(d, '#7df0ff');
+            label(d, `BLOCK ${t}`, colorOf(d), 0, 28);
+          }
+          view.hits.push({ hit: e.hit, s: d, ms: e.ms, win: e.window_ms, res: e.result });
+          const what = e.result === 'hit' ? `lands on ${nameOf(d)} for ${e.damage}` : e.result === 'counter' ? `is countered by ${nameOf(d)} in ${t}` : `is blocked by ${nameOf(d)} in ${t}`;
+          view.status = `Round ${e.round}, exchange ${e.exchange}, strike ${e.hit}: ${nameOf(a)}'s strike ${what} (window ${fmt(e.window_ms)})`;
+        },
+      })];
+    }
+
+    case 'clinch': return [act(900, {
+      start() {
+        view.hp = { ...e.hp };
+        for (const s of ['left', 'right']) label(s, 'CLINCH', '#ccc', 0, 26);
+        view.status = `Round ${e.round}: a clinch. Nobody gave way, both tire.`;
+      },
+    })];
+
+    case 'ko': {
+      const w = side(e.winner) || 'left', l = other(w);
+      return [act(2400, {
+        start() {
+          view.hp = { ...e.hp }; view.scores = { ...e.scores }; view.gate = null; view.strip.push(w);
+          fire(l, 'lose'); fire(w, 'win'); burstGems(l, 22); view.shake = 0.6;
+          for (const g of view.gems) g.to = w;
+          view.title = { text: 'K.O.!', color: '#ff4d6d', sub: `${nameOf(w)} takes round ${e.round}` };
+          view.status = `K.O.! ${nameOf(w)} takes round ${e.round}. Rounds: ${nameOf('left')} ${e.scores.left} - ${e.scores.right} ${nameOf('right')}`;
+        },
+        end() { view.title = null; },
+      })];
+    }
+
     case 'final': return [act(600, {
       start() {
         const w = side(e.winner);
         view.scores = { ...e.scores }; view.gate = null; view.balls = []; view.hits = []; view.thinking = { left: false, right: false };
+        if (e.hp) view.hp = { ...e.hp };
         if (w) { fire(w, 'win'); fire(other(w), 'lose'); }
         view.banner = w
           ? { text: `${nameOf(w)} WINS`, color: colorOf(w), sub: `${nameOf('left')} ${e.scores.left} - ${e.scores.right} ${nameOf('right')}` }
@@ -313,6 +395,10 @@ function advance(dt) {
   if (manual && !current && !queue.length && match.next > match.maxSeq) manual = false;   // the replay caught up
   for (const s of ['left', 'right']) view.rigs[s] && view.rigs[s].advance(dt);
   moveGems(dt);
+  for (const s of ['left', 'right']) view.off[s] *= Math.exp(-dt * 6);   // knockback settles; a lunge sets it each frame
+  view.shake = Math.max(0, view.shake - dt);
+  for (const k of view.sparks) k.age += dt;
+  view.sparks = view.sparks.filter((k) => k.age < 0.45);
   for (const l of view.labels) { l.age += dt; l.y -= dt * 18; }
   view.labels = view.labels.filter((l) => l.age < l.ttl);
 }
@@ -368,6 +454,7 @@ function drawScoreboard() {
   ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(0, 0, W, 104);
   ctx.fillStyle = 'rgba(255,255,255,0.06)'; ctx.fillRect(0, 104, W, 2);
   if (!view.mode) { text('GIT FIGHTER', W / 2, 52, { size: 44, align: 'center', weight: 900, color: '#ffe14d', font: FAT, ink: 12 }); return; }
+  if (duel()) { drawHealth(); return; }
   for (const s of ['left', 'right']) {
     const p = players.get(view.ids[s]);
     const x = s === 'left' ? 40 : W - 40, al = s === 'left' ? 'left' : 'right';
@@ -379,7 +466,54 @@ function drawScoreboard() {
   text(`${(view.mode || '').toUpperCase()}  |  FIRST TO ${view.target}  |  POINT ${view.point || '-'}`, 640, 94, { size: 14, color: '#fff', align: 'center', weight: 700 });
 }
 
+// A duel's header: names, health bars that drain toward the middle, and a star per round won.
+function drawHealth() {
+  for (const s of ['left', 'right']) {
+    const p = players.get(view.ids[s]);
+    const L = s === 'left', x = L ? 40 : W - 40, al = L ? 'left' : 'right';
+    text(nameOf(s), x, 30, { size: 28, weight: 800, color: colorOf(s), align: al, font: FAT, ink: 7 });
+    text(p ? `${p.agent}` : '', x, 86, { size: 15, color: '#fff', align: al });
+    const bx = L ? 40 : 700, bw = 540, by = 50, bh = 24;
+    const f = Math.max(0, Math.min(1, (view.hp[s] || 0) / Math.max(1, view.maxHp)));
+    ctx.fillStyle = INK; ctx.fillRect(bx - 4, by - 4, bw + 8, bh + 8);
+    ctx.fillStyle = '#5a1020'; ctx.fillRect(bx, by, bw, bh);
+    ctx.fillStyle = f > 0.5 ? '#ffd23f' : f > 0.25 ? '#ff9a3f' : '#ff4d6d';
+    const fw = bw * f;
+    ctx.fillRect(L ? bx : bx + bw - fw, by, fw, bh);
+    ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.fillRect(L ? bx : bx + bw - fw, by, fw, 6);
+    text(String(view.hp[s] ?? 0), L ? bx + bw - 8 : bx + 8, by + bh / 2 + 1, { size: 16, weight: 900, color: '#fff', align: L ? 'right' : 'left', ink: 4 });
+    for (let i = 0; i < view.target; i++) {
+      const cx = L ? bx + bw - 14 - i * 30 : bx + 14 + i * 30;
+      ctx.beginPath(); ctx.arc(cx, by + bh + 20, 10, 0, Math.PI * 2);
+      ctx.fillStyle = i < (view.scores[s] || 0) ? '#ffe14d' : 'rgba(255,255,255,0.15)'; ctx.fill();
+      ctx.strokeStyle = INK; ctx.lineWidth = 3; ctx.stroke();
+    }
+  }
+  text(view.round ? `R${view.round}` : 'VS', 640, 62, { size: 30, weight: 900, color: '#fff', align: 'center', font: FAT, ink: 8 });
+  text(`DUEL  |  ${view.target} TO WIN`, 640, 94, { size: 13, color: '#fff', align: 'center', weight: 700 });
+}
+
+// In a duel: the defender's block window, over their head, and the flash where a strike meets.
+function drawGuard() {
+  for (const k of view.sparks) {
+    const r = 20 + k.age * 160;
+    ctx.globalAlpha = Math.max(0, 1 - k.age / 0.45);
+    ctx.strokeStyle = k.color; ctx.lineWidth = 10;
+    ctx.beginPath();
+    for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; ctx.moveTo(k.x + Math.cos(a) * r * 0.4, k.y + Math.sin(a) * r * 0.4); ctx.lineTo(k.x + Math.cos(a) * r, k.y + Math.sin(a) * r); }
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+  const g = view.gate;
+  if (!g || !duel()) return;
+  const x = feet(g.s).x, y = 236, w = 150 * Math.max(0.12, Math.min(1, g.win / Math.max(1, view.w0)));
+  ctx.fillStyle = 'rgba(29,16,48,0.7)'; ctx.fillRect(x - 80, y - 10, 160, 20);
+  ctx.fillStyle = colorOf(g.s); ctx.fillRect(x - w / 2, y - 6, w, 12);
+  text(`BLOCK IN ${fmt(Math.round(g.win))}`, x, y - 24, { size: 15, color: colorOf(g.s), align: 'center', weight: 900, ink: 5 });
+}
+
 function drawTable() {
+  if (duel()) return;   // a duel has no table
   const box = (x, y, w, h, fill) => { ctx.fillStyle = fill; ctx.strokeStyle = INK; ctx.lineWidth = 5; ctx.lineJoin = 'round'; ctx.beginPath(); ctx.rect(x, y, w, h); ctx.fill(); ctx.stroke(); };
   for (const x of [TABLE.x0 + 34, TABLE.x1 - 56]) box(x, TABLE.y + 14, 22, 118, '#f09a00');
   box(TABLE.x0, TABLE.y - 8, TABLE.x1 - TABLE.x0, 26, '#1c62e8');
@@ -423,8 +557,9 @@ function drawFighters(now) {
   for (const s of ['left', 'right']) {
     const rig = view.rigs[s];
     if (!rig) continue;
-    rig.draw(ctx, { x: FEET[s].x, y: FEET[s].y, scale: 1.75, facing: s === 'left' ? 1 : -1 });
-    text(nameOf(s), FEET[s].x, FEET[s].y + 24, { size: 20, weight: 900, color: colorOf(s), align: 'center', font: FAT, ink: 6 });
+    const at = feet(s);
+    rig.draw(ctx, { x: at.x, y: at.y, scale: 1.75, facing: s === 'left' ? 1 : -1 });
+    text(nameOf(s), at.x, at.y + 24, { size: 20, weight: 900, color: colorOf(s), align: 'center', font: FAT, ink: 6 });
     if (view.thinking[s]) {
       const n = 1 + Math.floor(now / 350) % 3;
       text('.'.repeat(n), FEET[s].x + (s === 'left' ? 60 : -60), FEET[s].y - 325, { size: 48, color: colorOf(s), align: 'center', weight: 900, ink: 8 });
@@ -455,7 +590,7 @@ function drawPanel() {
   // Kept out of the bottom-right corner: the Settings button sits there.
   text(conn === 'live' ? (match.game || 'waiting for a game') : conn, W - 110, 652, { size: 12, color: conn === 'live' ? '#7a8' : '#d96', align: 'right' });
 
-  if (view.banner) return;   // the final banner covers the tables
+  if (view.banner || (duel() && view.title)) return;   // the final banner (or a K.O.) covers the tables
   if (view.mode === 'rally' && view.hits.length) {
     const rows = view.hits.slice(-7);
     const x0 = 470, y0 = 128;
@@ -469,6 +604,18 @@ function drawPanel() {
       ctx.fillStyle = 'rgba(255,255,255,0.12)'; ctx.fillRect(x0 + 165, y - 5, 120, 10);
       ctx.fillStyle = colorOf(h.s); ctx.fillRect(x0 + 165, y - 5, 120 * Math.min(1, h.ms / Math.max(1, h.win)), 10);
       text(`/ ${h.win}`, x0 + 340, y, { size: 13, color: '#c8c2dc', align: 'right' });
+    });
+  } else if (duel() && view.hits.length) {
+    const rows = view.hits.slice(-5);
+    const x0 = 500, y0 = 128;
+    ctx.fillStyle = 'rgba(29,16,48,0.78)'; ctx.fillRect(x0 - 10, y0 - 16, 300, 34 + rows.length * 22);
+    text(`EXCHANGE ${view.point}`, x0, y0, { size: 13, color: '#ffe14d', weight: 800 });
+    const word = { hit: 'HIT', block: 'BLOCK', counter: 'COUNTER' };
+    rows.forEach((h, i) => {
+      const y = y0 + 22 + i * 22;
+      text(nameOf(h.s), x0, y, { size: 14, color: colorOf(h.s), weight: 800 });
+      text(word[h.res] || h.res, x0 + 110, y, { size: 14, color: h.res === 'hit' ? '#ff6b6b' : h.res === 'counter' ? '#ffe14d' : '#7df0ff', weight: 800 });
+      text(h.ms == null ? '-' : fmt(h.ms), x0 + 280, y, { size: 14, color: '#eee', align: 'right' });
     });
   } else if (view.mode && view.mode !== 'rally' && view.recent.length) {
     const rows = view.recent.slice(-6);
@@ -519,7 +666,8 @@ function frame(now) {
   ctx.fillStyle = '#000'; ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.setTransform(s, 0, 0, s, (canvas.width - W * s) / 2, (canvas.height - H * s) / 2);
   ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.clip();
-  drawBackground(); drawScoreboard(); drawTable(); drawGate(); drawFighters(now); drawGems(); drawBalls(); drawLabels(); drawPanel(); drawOverlays();
+  if (view.shake > 0 && !quiet) ctx.translate((Math.random() - 0.5) * 18 * view.shake, (Math.random() - 0.5) * 18 * view.shake);
+  drawBackground(); drawScoreboard(); drawTable(); drawGate(); drawFighters(now); drawGuard(); drawGems(); drawBalls(); drawLabels(); drawPanel(); drawOverlays();
   ctx.restore();
   requestAnimationFrame(frame);
 }

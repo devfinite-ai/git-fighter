@@ -154,11 +154,26 @@
         <div class="roster" id="roster" role="group" aria-label="Fighters"></div>
         <div class="bottom">
           <fieldset>
+            <legend>Game</legend>
+            <div class="seg">
+              <label title="Ping pong: return the ball inside the window"><input type="radio" name="mode" value="rally" checked><span>Rally</span></label>
+              <label title="A fight: block strikes in time, or take the hit"><input type="radio" name="mode" value="duel"><span>Duel</span></label>
+            </div>
+          </fieldset>
+          <fieldset id="first-to">
             <legend>First to (win by 2)</legend>
             <div class="seg">
               <label><input type="radio" name="firstTo" value="3" aria-label="First to 3"><span>3</span></label>
               <label><input type="radio" name="firstTo" value="5" aria-label="First to 5" checked><span>5</span></label>
               <label><input type="radio" name="firstTo" value="11" aria-label="First to 11"><span>11</span></label>
+            </div>
+          </fieldset>
+          <fieldset id="rounds" hidden>
+            <legend>Rounds to win</legend>
+            <div class="seg">
+              <label><input type="radio" name="rounds" value="1" aria-label="1 round to win"><span>1</span></label>
+              <label><input type="radio" name="rounds" value="2" aria-label="2 rounds to win" checked><span>2</span></label>
+              <label><input type="radio" name="rounds" value="3" aria-label="3 rounds to win"><span>3</span></label>
             </div>
           </fieldset>
           <fieldset>
@@ -171,8 +186,8 @@
           <fieldset id="who-plays">
             <legend>Played by</legend>
             <div class="seg">
-              <label title="Scripts play the points; you watch"><input type="radio" name="browser" value="no" checked><span>Scripts</span></label>
-              <label title="Each person plays from a browser: phone or computer"><input type="radio" name="browser" value="yes"><span>Browsers</span></label>
+              <label title="Scripts play; you watch"><input type="radio" name="browser" value="no" checked><span>Scripts</span></label>
+              <label title="Each person plays from a browser (phone or computer); an agent plays at human speed"><input type="radio" name="browser" value="yes"><span>Browsers</span></label>
             </div>
           </fieldset>
           <button class="go" type="submit" id="start">FIGHT!</button>

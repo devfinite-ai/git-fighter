@@ -20,7 +20,7 @@ const FIGHTERS = {
   yoyo: { name: 'Yoyo', agent: 'Claude', color: 'Green' },
 };
 const SIDES = { left: '1P', right: '2P' };
-const PEOPLE = ['michael', 'ashley'];   // the only fighters who can play from a browser
+const PEOPLE = ['michael', 'ashley'];   // the fighters who can play from a browser (an agent can face them)
 const QUIET_MS = 15000;   // a match elsewhere counts as on while its last event is newer than this
 
 const $ = (id) => document.getElementById(id);
@@ -152,16 +152,22 @@ function loadChoices() {
   const p = PACES.includes(saved.pace) ? saved.pace : 'normal';
   form.querySelector(`input[name=firstTo][value="${f}"]`).checked = true;
   form.querySelector(`input[name=pace][value="${p}"]`).checked = true;
+  form.querySelector(`input[name=mode][value="${saved.mode === 'duel' ? 'duel' : 'rally'}"]`).checked = true;
+  form.querySelector(`input[name=rounds][value="${['1', '2', '3'].includes(String(saved.rounds)) ? saved.rounds : 2}"]`).checked = true;
   const known = (id) => Object.hasOwn(FIGHTERS, id);
   if (known(saved.left) && known(saved.right) && saved.left !== saved.right) picks = { left: saved.left, right: saved.right };
   form.querySelector(`input[name=browser][value="${saved.browser ? 'yes' : 'no'}"]`).checked = true;
 }
-const people = () => PEOPLE.includes(picks.left) && PEOPLE.includes(picks.right);
+const people = () => PEOPLE.includes(picks.left) || PEOPLE.includes(picks.right);
+const duel = () => form.elements.mode.value === 'duel';
 function choices() {
-  return { firstTo: Number(form.elements.firstTo.value), pace: form.elements.pace.value, ...picks, browser: people() && form.elements.browser.value === 'yes' };
+  return { firstTo: Number(duel() ? form.elements.rounds.value : form.elements.firstTo.value), pace: form.elements.pace.value, ...picks,
+    browser: people() && form.elements.browser.value === 'yes', mode: duel() ? 'duel' : 'rally' };
 }
+// How a match's length reads: "first to 5" or "2 rounds to win".
+const matchLength = (s) => (s.mode === 'duel' ? `${s.firstTo} round${s.firstTo === 1 ? '' : 's'} to win` : `First to ${s.firstTo}`);
 function saveChoices() {
-  const c = { ...choices(), browser: form.elements.browser.value === 'yes' };   // remembered even while a pick makes it moot
+  const c = { ...choices(), firstTo: Number(form.elements.firstTo.value), browser: form.elements.browser.value === 'yes', rounds: Number(form.elements.rounds.value) };   // remembered even while a pick makes it moot
   try { localStorage.setItem(KEY, JSON.stringify(c)); } catch { /* private mode: not remembered */ }
 }
 
@@ -278,7 +284,8 @@ function renderNow() {
   if (waiting) { drawLobby(); if (!busy) say(error || notice || '', error ? 'bad' : ''); return; }
   const both = people();
   const who = $('who-plays');
-  who.title = both ? '' : 'Browser play is for people: pick Michael and Ashley';
+  who.title = both ? '' : 'Browser play is for people: pick Michael or Ashley';
+  $('first-to').hidden = duel(); $('rounds').hidden = !duel();
   if (!both) form.querySelector('input[name=browser][value=no]').checked = true;
   startBtn.hidden = running; stopBtn.hidden = !running;
   startBtn.disabled = busy; stopBtn.disabled = busy;
@@ -286,10 +293,11 @@ function renderNow() {
   who.querySelector('input[value=yes]').disabled = !both || running || busy;
   if (busy) return;
   if (error) say(error, 'bad');
-  else if (running) say(`First to ${state.firstTo}, ${state.pace} pace. Close this to watch.`);
+  else if (running) say(`${matchLength(state)}, ${state.pace} pace. Close this to watch.`);
   else if (notice) say(notice);
   else if (/exit code|failed/.test(state.lastResult || '')) say(`Last match: ${state.lastResult}`, 'bad');
-  else if (form.elements.browser.value === 'yes' && both) say('FIGHT! makes a join link for each of you.');
+  else if (form.elements.browser.value === 'yes' && both) say(PEOPLE.includes(picks.left) && PEOPLE.includes(picks.right)
+    ? 'FIGHT! makes a join link for each of you.' : 'FIGHT! makes your join link. The agent plays at human speed.');
   else say(`Choose ${SIDES[active]}`);
 }
 
@@ -317,7 +325,7 @@ let lobbyDrawn = '';
 function drawLobby() {
   const seats = (state.lobby && state.lobby.seats) || [];
   // Rebuilt only when something changed, so a selection or a click on a link is not lost.
-  const sig = JSON.stringify([seats, links, state.firstTo, state.pace]);
+  const sig = JSON.stringify([seats, links, state.firstTo, state.pace, state.mode]);
   if (sig === lobbyDrawn) return;
   lobbyDrawn = sig;
   const keep = seatsEl.querySelector(':focus') ? seatsEl.querySelector(':focus').dataset.k : null;
@@ -329,7 +337,7 @@ function drawLobby() {
     const who = document.createElement('span'); who.className = 'who'; who.textContent = `${SIDES[s.side]} ${s.name}`;
     const st = document.createElement('span');
     st.className = 'st' + (s.ready ? ' ready' : s.joined ? ' joined' : '');
-    st.textContent = s.ready ? 'READY' : s.joined ? 'joined' : 'not joined';
+    st.textContent = s.agent ? 'AGENT, READY' : s.ready ? 'READY' : s.joined ? 'joined' : 'not joined';
     li.append(who, st);
     if (link) {
       const shown = link.network || link.local;
@@ -352,7 +360,9 @@ function drawLobby() {
   if (keep) { const el = seatsEl.querySelector(`[data-k="${keep}"]`); if (el) el.focus(); }
   const remote = links && links.seats.some((x) => x.network);
   const all = seats.length && seats.every((x) => x.ready);
-  lobbyNote.textContent = (all ? 'Both ready: starting ... ' : `First to ${state.firstTo}, ${state.pace} pace. The match starts when both press READY on their page. `)
+  const humans = seats.filter((x) => !x.agent);
+  const when = humans.length === 1 ? `The match starts when ${humans[0].name} presses READY on their page. ` : 'The match starts when both press READY on their page. ';
+  lobbyNote.textContent = (all ? 'Everyone ready: starting ... ' : `${matchLength(state)}, ${state.pace} pace. ${when}`)
     + (remote ? 'Links work on this network only.' : 'These links work on this computer only. To play from another device, start the stage with --playPort 5122.');
 }
 

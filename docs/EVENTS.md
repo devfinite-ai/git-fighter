@@ -37,10 +37,11 @@ PowerShell ones through `Add-GfEvent` in `client/lib/common.ps1`.
 | Field | Type | Meaning |
 |---|---|---|
 | `game` | string | The game's prefix, also its `runs/` folder name |
-| `mode` | string | `rally`, `race` or `cli` |
-| `target` | int | First to this many, win by 2 |
+| `mode` | string | `rally`, `race`, `cli` or `duel` |
+| `target` | int | First to this many, win by 2. Duel: rounds to win |
 | `left`, `right` | string | Player ids |
-| `window_ms` | int | Rally only: the first hit's return window |
+| `window_ms` | int | Rally and duel: the first hit's (or strike's) window |
+| `hp` | int | Duel only: each fighter's health at the start of a round |
 
 ### `serve`
 
@@ -73,6 +74,44 @@ A valid return: the ball went to `player`, who returned it inside the window.
 | `miss` | object | Rally only, when someone missed: `{player, hit, ms (late time or null), window_ms}` |
 | `modes` | `{left, right}` | Cli only: how each side played (`cli`, `watcher`, `off`, `signed-out`, `missing`, `timeout`, `malformed`) |
 
+### `round` (duel only)
+
+| Field | Type | Meaning |
+|---|---|---|
+| `round` | int | Round number, from 1 |
+| `hp` | `{left, right}` | Health at the start of the round (full) |
+| `scores` | `{left, right}` | Rounds won so far |
+
+### `strike` (duel only)
+
+A strike at `player`, who had `window_ms` to answer. Its request and reply files use the rally's
+names: `exchange` is the file's POINT and `hit` its HIT.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `round`, `exchange`, `hit` | int | Round; exchange number in the game, from 1; strike number in the exchange, from 1 |
+| `attacker`, `player` | string | Who struck; who defended |
+| `ms` | int or null | The defender's answer time; null when there was none |
+| `window_ms` | int | The window this strike had; it shrinks every strike |
+| `result` | string | `counter` (answered in the first 25% of the window: the attacker loses `damage`), `block` (inside the window: no damage) or `hit` (late or no answer: the defender loses `damage`, and the exchange ends) |
+| `damage` | int | Health lost, by `to` |
+| `to` | string | Who lost it: the attacker on a counter, the defender on a hit (on a block, the attacker, with `damage` 0) |
+| `hp`, `scores` | `{left, right}` | Health and rounds won after the strike |
+
+### `clinch` (duel only)
+
+An exchange reached the strike limit with nobody giving way: both lose 5 health, never down to 0.
+From a round's second clinch on, `sudden_death` is true: the window has no floor for the rest of
+the round, so it ends. Fields: `round`, `exchange`, `sudden_death`, `hp`, `scores`.
+
+### `ko` (duel only)
+
+| Field | Type | Meaning |
+|---|---|---|
+| `round` | int | The round that ended |
+| `winner` | string | Who took it |
+| `hp`, `scores` | `{left, right}` | Health at the knockout; rounds won, this one included |
+
 ### `final`
 
 | Field | Type | Meaning |
@@ -80,7 +119,8 @@ A valid return: the ball went to `player`, who returned it inside the window.
 | `winner` | string or null | Player id; null when stopped |
 | `stopped` | bool | true when the game ended without a winner (someone left the table, the Referee was stopped, neither side could play) |
 | `reason` | string | `first to 5, win by 2`, `Zip (Codex's watcher) left the table`, ... |
-| `scores` | `{left, right}` | Final score |
+| `scores` | `{left, right}` | Final score (duel: rounds won) |
+| `hp` | `{left, right}` | Duel only: health at the end (missing from a final the stage writes when it stops a match) |
 
 ## Example (a rally to 3, cut short)
 

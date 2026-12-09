@@ -27,6 +27,11 @@
     .state { font-size: 12px; font-weight: 700; text-shadow: 0 1px 2px var(--ink); }
     .score { font-size: clamp(30px, 10vw, 60px); color: #fff; white-space: nowrap; }
     .score span { color: #c8b8ff; padding: 0 0.15em; }
+    .hp { display: block; width: 100%; height: 12px; margin-top: 4px; border: 2px solid var(--ink); border-radius: 4px; background: #5a1020; overflow: hidden; }
+    .hp[hidden] { display: none; }
+    .hp i { display: block; height: 100%; width: 100%; background: #ffd23f; transition: width 0.25s; }
+    .them .hp i { margin-left: auto; }
+    .hp.low i { background: #ff4d6d; }
     #ring { position: relative; flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; align-items: end; }
     #ring canvas { width: 100%; height: 100%; min-height: 0; display: block; }
     #msg { margin: 0; min-height: 1.4em; text-align: center; font-size: clamp(15px, 4vw, 20px); font-weight: 800; line-height: 1.35; text-shadow: 0 1px 2px var(--ink), 0 0 4px var(--ink); overflow-wrap: anywhere; }
@@ -55,11 +60,12 @@
 <body>
   <!-- A player's page for browser play. The link's #k=... is this seat's key. Tap HIT, or press
        Space or Enter, when the ball comes to you: before the window closes, but not before the
-       ball arrives (an early press locks you out for a moment). -->
+       ball arrives (an early press locks you out for a moment). In a duel the button is BLOCK:
+       block each strike in time, and block it fast to counter. -->
   <header>
-    <div class="side me"><span class="name fat" id="me-name">...</span><span class="you">YOU</span><span class="state" id="me-state"></span></div>
+    <div class="side me"><span class="name fat" id="me-name">...</span><span class="you">YOU</span><span class="hp" id="me-hp" hidden><i></i></span><span class="state" id="me-state"></span></div>
     <div class="score fat" aria-live="polite" id="score">0<span>-</span>0</div>
-    <div class="side them"><span class="name fat" id="them-name">...</span><span class="state" id="them-state"></span></div>
+    <div class="side them"><span class="name fat" id="them-name">...</span><span class="hp" id="them-hp" hidden><i></i></span><span class="state" id="them-state"></span></div>
   </header>
   <p id="msg" role="status" aria-live="polite">Joining ...</p>
   <div id="ring" aria-hidden="true"><canvas id="me-rig"></canvas><canvas id="them-rig"></canvas><div id="flash" class="fat"></div></div>

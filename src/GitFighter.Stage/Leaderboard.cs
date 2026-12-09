@@ -104,6 +104,7 @@ public static class Leaderboard
             return null;   // far bigger than any real game: not worth reading
         }
         string? left = null, right = null;
+        var duel = false;
         try
         {
             using var fs = new FileStream(file.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
@@ -119,6 +120,7 @@ public static class Leaderboard
                     {
                         left = Str(e, "left");
                         right = Str(e, "right");
+                        duel = Str(e, "mode") == "duel";
                     }
                     else if (type == "final")
                     {
@@ -133,7 +135,8 @@ public static class Leaderboard
                         }
                         var when = e.TryGetProperty("t", out var tt) && tt.ValueKind == JsonValueKind.String && tt.TryGetDateTime(out var d)
                             ? d.ToUniversalTime() : file.LastWriteTimeUtc;
-                        return new Finished(left, right, winner, l, r, when);
+                        // A duel's scores are rounds won, not points: it counts as a win or a loss only.
+                        return duel ? new Finished(left, right, winner, 0, 0, when) : new Finished(left, right, winner, l, r, when);
                     }
                 }
                 catch (JsonException)

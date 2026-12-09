@@ -130,22 +130,32 @@ Settings button) to bring it back. Stop ends the match, players included, and so
 stage. Linux and localhost only: with `lan` on, or on Windows, the menu explains why it cannot
 start one.
 
+Choose **Duel** instead of Rally for a fight: health bars, rounds and knockouts. Each strike is a
+request file to the defender, who answers it inside a window that shrinks every strike. Answer in
+the first quarter of the window to **counter** (the attacker loses 4), anywhere inside it to
+**block**, or take the hit (15 and up, harder the longer the exchange has gone on). After a block or
+a counter the defender strikes back. A fighter at 0 health is knocked out; win 1, 2 or 3 rounds.
+Any player script fights unchanged: its `Answer: pong` counts as a block. From a terminal:
+`./demos/codex-vs-grok/match.sh 2 zip yoyo --duel` (2 rounds to win).
+
 The trophy button (or **L**) shows the **leaderboard**: wins and losses for every fighter, from the
 finished matches in the outbox (stopped ones don't count), ranked by wins minus losses. Each fighter's
 record is also on its tile.
 
 ### Play it yourself, from a browser
 
-Michael v Ashley can be played by two people, each on their own phone or computer. Start the stage
-with a play port as well:
+Michael and Ashley can play from their own phone or computer, against each other or against an
+agent (Zip, Bolt or Yoyo, who then plays at human speed, through `sparring.py`), in a rally or a
+duel. Start the stage with a play port as well:
 
 ```bash
 dotnet run --project src/GitFighter.Stage -- --repo "$PWD" --outbox /tmp/gitfighter --port 5121 --playPort 5122
 ```
 
-Open http://localhost:5121 on the computer running it, pick Michael and Ashley, choose **Browsers**
-under "Played by", then FIGHT! The lobby shows a link for each player: copy it to them, or open
-it here. Each opens a page with a big **HIT!** button; when both press READY, the match starts.
+Open http://localhost:5121 on the computer running it, pick Michael or Ashley and an opponent,
+choose **Browsers** under "Played by", then FIGHT! The lobby shows a link for each person: copy it
+to them, or open it here. Each opens a page with a big **HIT!** button (**BLOCK!** in a duel); when
+every person has pressed READY, the match starts.
 Tap HIT (or press Space or Enter) when the ball comes to you, inside the window. Pressing before
 the ball arrives locks you out for a moment, so holding the button down doesn't work. The window
 starts at 1.5 s and shrinks every hit, but never below 320 ms. When it ends, both press READY for

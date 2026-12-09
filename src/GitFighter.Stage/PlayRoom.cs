@@ -9,10 +9,10 @@ using Microsoft.AspNetCore.SignalR;
 namespace GitFighter.Stage;
 
 /// <summary>One seat in a browser match, as the stage and the players see it. No key in it.</summary>
-public sealed record SeatView(string Side, string Id, string Name, bool Joined, bool Ready);
+public sealed record SeatView(string Side, string Id, string Name, bool Joined, bool Ready, bool Agent = false);
 
 /// <summary>The browser-play lobby: its two seats, and whether their match is being played.</summary>
-public sealed record LobbyView(string Id, IReadOnlyList<SeatView> Seats, bool Playing);
+public sealed record LobbyView(string Id, IReadOnlyList<SeatView> Seats, bool Playing, string Mode = "rally");
 
 /// <summary>A seat's join links: on this computer, and on the network when the play port is on.</summary>
 public sealed record SeatLink(string Side, string Id, string Name, string Local, string? Network);
@@ -57,7 +57,7 @@ public sealed partial class PlayRoom : IDisposable
     /// <summary>Raised (off the lock) when both seats are ready and no match is on.</summary>
     public event Action? BothReady;
 
-    /// <summary>Only people play from a browser: the agents' scripts are far too fast for a person.</summary>
+    /// <summary>People play from a browser. An agent can face one, through its script at human speed.</summary>
     public static bool IsPerson(string id) => People.Contains(id);
 
     private sealed class Seat(string side, string id, string key)
@@ -68,7 +68,10 @@ public sealed partial class PlayRoom : IDisposable
         public byte[] Key { get; } = Encoding.ASCII.GetBytes(key);
         public string KeyText { get; } = key;
         public HashSet<string> Connections { get; } = [];
-        public bool Ready { get; set; }
+        public bool Agent { get; } = !IsPerson(id);   // played by its script at human speed: no page, always ready
+        public bool Present => Agent || Connections.Count > 0;
+        public bool Ready { get => Agent || _ready; set => _ready = value; }
+        private bool _ready;
         public Pending? Ball { get; set; }
         public (int Point, int Hit) LastSeen { get; set; }
         public DateTime LockedUntil { get; set; }
@@ -76,11 +79,12 @@ public sealed partial class PlayRoom : IDisposable
 
     /// <summary>A ball waiting for a seat. Deadline is the end of the window, timed like the referee
     /// does: from when the request file was written, not from when this server noticed it.</summary>
-    private sealed record Pending(int Point, int Hit, int WindowMs, DateTime Deadline);
+    private sealed record Pending(int Point, int Hit, int WindowMs, DateTime Deadline, DateTime Sent = default, DateTime Seen = default);
 
-    private sealed class Lobby(string id, Seat left, Seat right)
+    private sealed class Lobby(string id, Seat left, Seat right, string mode)
     {
         public string Id { get; } = id;
+        public string Mode { get; } = mode;
         public Seat Left { get; } = left;
         public Seat Right { get; } = right;
         public string? Game { get; set; }
@@ -93,7 +97,7 @@ public sealed partial class PlayRoom : IDisposable
     /// Opens a lobby for two people with fresh keys. An older lobby is closed and its pages told. (A
     /// rematch after a finished match needs no new lobby: End keeps it, and both press READY.)
     /// </summary>
-    public LobbyView Open(string left, string right)
+    public LobbyView Open(string left, string right, string mode = "rally")
     {
         LobbyView view;
         string? old;
@@ -101,7 +105,7 @@ public sealed partial class PlayRoom : IDisposable
         {
             old = _lobby?.Id;
             StopWatching();
-            _lobby = new Lobby(NewKey()[..8], new Seat("left", left, NewKey()), new Seat("right", right, NewKey()));
+            _lobby = new Lobby(NewKey()[..8], new Seat("left", left, NewKey()), new Seat("right", right, NewKey()), mode);
             view = ViewLocked()!;
         }
         if (old is not null)
@@ -146,7 +150,7 @@ public sealed partial class PlayRoom : IDisposable
                 return [];
             }
             var host = _options.PlayPort is null ? null : _options.PlayHost ?? NetworkAddress();
-            return [.. _lobby.Seats.Select(s => new SeatLink(s.Side, s.Id, NameOf(s.Id),
+            return [.. _lobby.Seats.Where(s => !s.Agent).Select(s => new SeatLink(s.Side, s.Id, NameOf(s.Id),
                 string.Create(CultureInfo.InvariantCulture, $"http://localhost:{_options.Port}/play.html#k={s.KeyText}"),
                 host is null ? null : string.Create(CultureInfo.InvariantCulture, $"http://{host}:{_options.PlayPort}/play.html#k={s.KeyText}")))];
         }
@@ -159,7 +163,7 @@ public sealed partial class PlayRoom : IDisposable
         (SeatView, SeatView, string) answer;
         lock (_lock)
         {
-            if (Find(key) is not { } seat)
+            if (Find(key) is not { } seat || seat.Agent)
             {
                 return null;
             }
@@ -208,7 +212,7 @@ public sealed partial class PlayRoom : IDisposable
                 return Find(key) is null ? null : ViewLocked();
             }
             seat.Ready = ready;
-            if (_lobby.Seats.All(s => s.Ready && s.Connections.Count > 0) && !_lobby.Starting)
+            if (_lobby.Seats.All(s => s.Ready && s.Present) && !_lobby.Starting)
             {
                 _lobby.Starting = true;
                 go = true;
@@ -309,6 +313,7 @@ public sealed partial class PlayRoom : IDisposable
             if (seat.Ball is { } late && now > late.Deadline && now <= late.Deadline + Grace)
             {
                 seat.Ball = null;
+                LogLate(_log, seat.Id, late.Point, late.Hit, late.WindowMs, (late.Seen - late.Sent).TotalMilliseconds, (now - late.Seen).TotalMilliseconds);
                 return new HitAnswer("late", late.Point, late.Hit);   // the referee has called it: send nothing
             }
             if (seat.Ball is not { } b || now > b.Deadline)
@@ -382,7 +387,7 @@ public sealed partial class PlayRoom : IDisposable
             {
                 return;
             }
-            var seat = l.Seats.FirstOrDefault(s => s.Tag == m.Groups["t"].Value);
+            var seat = l.Seats.FirstOrDefault(s => s.Tag == m.Groups["t"].Value && !s.Agent);
             if (seat is null || (point, hit).CompareTo(seat.LastSeen) <= 0)
             {
                 return;
@@ -401,7 +406,7 @@ public sealed partial class PlayRoom : IDisposable
             }
             // The file is written a few ms before the referee starts its clock: give that back, so a
             // press the referee would count is never called late here. The referee has the last word.
-            ball = new Pending(point, hit, window.Value, sent + TimeSpan.FromMilliseconds(window.Value + 30));
+            ball = new Pending(point, hit, window.Value, sent + TimeSpan.FromMilliseconds(window.Value + 30), sent, _now());
             seat.Ball = ball;
             foreach (var other in l.Seats.Where(s => !ReferenceEquals(s, seat)))
             {
@@ -409,8 +414,11 @@ public sealed partial class PlayRoom : IDisposable
             }
             group = GroupFor(l.Id, seat.Side);
         }
-        var leftMs = (int)Math.Clamp((ball.Deadline - _now()).TotalMilliseconds, 0, ball.WindowMs);
-        _ = _hub.Clients.Group(group).SendAsync("incoming", new { point, hit, windowMs = ball.WindowMs, leftMs });
+        var now = _now();
+        var leftMs = (int)Math.Clamp((ball.Deadline - now).TotalMilliseconds, 0, ball.WindowMs);
+        // at: when this was sent (Unix ms, this server's clock), to measure how long it took to arrive.
+        var at = new DateTimeOffset(DateTime.SpecifyKind(now, DateTimeKind.Utc)).ToUnixTimeMilliseconds();
+        _ = _hub.Clients.Group(group).SendAsync("incoming", new { point, hit, windowMs = ball.WindowMs, leftMs, at });
     }
 
     private static int? WindowOf(string file)
@@ -454,7 +462,7 @@ public sealed partial class PlayRoom : IDisposable
         Seat? found = null;
         foreach (var s in _lobby.Seats)
         {
-            if (CryptographicOperations.FixedTimeEquals(given, s.Key))
+            if (CryptographicOperations.FixedTimeEquals(given, s.Key) && !s.Agent)
             {
                 found = s;
             }
@@ -463,9 +471,9 @@ public sealed partial class PlayRoom : IDisposable
     }
 
     private LobbyView? ViewLocked() =>
-        _lobby is null ? null : new LobbyView(_lobby.Id, [ViewOf(_lobby.Left), ViewOf(_lobby.Right)], _lobby.Playing);
+        _lobby is null ? null : new LobbyView(_lobby.Id, [ViewOf(_lobby.Left), ViewOf(_lobby.Right)], _lobby.Playing, _lobby.Mode);
 
-    private static SeatView ViewOf(Seat s) => new(s.Side, s.Id, NameOf(s.Id), s.Connections.Count > 0, s.Ready);
+    private static SeatView ViewOf(Seat s) => new(s.Side, s.Id, NameOf(s.Id), s.Present, s.Ready, s.Agent);
 
     private static string NameOf(string id) => MatchChoices.Fighters.TryGetValue(id, out var n) ? n : id;
 
@@ -504,6 +512,9 @@ public sealed partial class PlayRoom : IDisposable
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Could not write the return {Name}: {Reason}")]
     private static partial void LogReturnFailed(ILogger logger, string name, string reason);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Late press from {Seat} for {Point}/{Hit} (window {Window} ms): seen {SeenMs:F0} ms after it was written, pressed {PressMs:F0} ms after that")]
+    private static partial void LogLate(ILogger logger, string seat, int point, int hit, int window, double seenMs, double pressMs);
 
     public void Dispose()
     {

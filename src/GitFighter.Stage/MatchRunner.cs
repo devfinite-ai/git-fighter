@@ -4,15 +4,19 @@ using System.Text.Json;
 
 namespace GitFighter.Stage;
 
-/// <summary>One match to play: two different fighters, first to, and pace. Browser: the two
-/// (people) play from their own browsers, through PlayRoom, instead of a script playing for them.</summary>
-public sealed record MatchRequest(int FirstTo, string Pace, string Left = "zip", string Right = "bolt", bool Browser = false);
+/// <summary>One match to play: two different fighters, first to, and pace. Browser: the people among
+/// them play from their own browsers, through PlayRoom, instead of a script playing for them (an
+/// agent facing a person plays at human speed). Mode: "rally" (ping pong) or "duel" (a fight with
+/// health bars, where FirstTo is the number of rounds to win).</summary>
+public sealed record MatchRequest(int FirstTo, string Pace, string Left = "zip", string Right = "bolt", bool Browser = false, string Mode = "rally");
 
 /// <summary>The fixed choices the settings menu may send. Nothing else is accepted.</summary>
 public static class MatchChoices
 {
     public static readonly IReadOnlyList<int> FirstTo = [3, 5, 11];
+    public static readonly IReadOnlyList<int> Rounds = [1, 2, 3];
     public static readonly IReadOnlyList<string> Paces = ["normal", "fast"];
+    public static readonly IReadOnlyList<string> Modes = ["rally", "duel"];
 
     /// <summary>Fighters that demos/codex-vs-grok/match.sh can seat, and how the menu names them.</summary>
     public static readonly IReadOnlyDictionary<string, string> Fighters = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -28,10 +32,13 @@ public static class MatchChoices
     public static string? Problem(MatchRequest m)
     {
         ArgumentNullException.ThrowIfNull(m);
-        return !FirstTo.Contains(m.FirstTo) || !Paces.Contains(m.Pace) ? "Choose first to 3, 5 or 11, and pace normal or fast."
+        return !Modes.Contains(m.Mode) ? "Choose rally or duel."
+            : m.Mode == "rally" && !FirstTo.Contains(m.FirstTo) ? "Choose first to 3, 5 or 11."
+            : m.Mode == "duel" && !Rounds.Contains(m.FirstTo) ? "Choose 1, 2 or 3 rounds to win."
+            : !Paces.Contains(m.Pace) ? "Choose pace normal or fast."
             : !Fighters.ContainsKey(m.Left) || !Fighters.ContainsKey(m.Right) ? "Choose the fighters from zip, bolt, yoyo, michael and ashley."
             : string.Equals(m.Left, m.Right, StringComparison.Ordinal) ? "Choose two different fighters."
-            : m.Browser && !(PlayRoom.IsPerson(m.Left) && PlayRoom.IsPerson(m.Right)) ? "Browser play is for people: pick Michael and Ashley."
+            : m.Browser && !(PlayRoom.IsPerson(m.Left) || PlayRoom.IsPerson(m.Right)) ? "Browser play is for people: pick Michael or Ashley."
             : null;
     }
 
@@ -65,7 +72,8 @@ public sealed record ControlStatus(
     DateTime? StartedUtc,
     string? LastResult,
     bool Waiting = false,
-    LobbyView? Lobby = null);
+    LobbyView? Lobby = null,
+    string? Mode = null);
 
 /// <summary>The outcome of a start or stop. Status is the HTTP status to answer with.</summary>
 public sealed record ControlResult(int Status, string Message, ControlStatus State);
@@ -164,7 +172,7 @@ public sealed partial class MatchRunner : IHostedService, IDisposable
                 return new ControlResult(StatusCodes.Status409Conflict, $"A match is already running ({_game}). Stop it first.", StatusLocked());
             }
             _waiting = match;
-            _room.Open(match.Left, match.Right);   // fresh keys every time; any older lobby is closed
+            _room.Open(match.Left, match.Right, match.Mode);   // fresh keys every time; any older lobby is closed
         }
         return new ControlResult(StatusCodes.Status200OK,
             $"Waiting for {MatchChoices.Fighters[match.Left]} and {MatchChoices.Fighters[match.Right]}: send each one their link. The match starts when both press READY.", Status());
@@ -267,7 +275,11 @@ public sealed partial class MatchRunner : IHostedService, IDisposable
             psi.ArgumentList.Add(match.FirstTo.ToString(CultureInfo.InvariantCulture));
             psi.ArgumentList.Add(match.Left);
             psi.ArgumentList.Add(match.Right);
-            foreach (var k in new[] { "WIN0", "SHRINK", "PAUSE", "MAXHITS", "SHRINK_MIN", "SHRINK_MAX", "TARGET", "SOUND" })
+            if (match.Mode == "duel")
+            {
+                psi.ArgumentList.Add("--duel");
+            }
+            foreach (var k in new[] { "WIN0", "SHRINK", "PAUSE", "MAXHITS", "SHRINK_MIN", "SHRINK_MAX", "TARGET", "SOUND", "HP", "COUNTER" })
             {
                 psi.Environment.Remove(k);
             }
@@ -282,7 +294,8 @@ public sealed partial class MatchRunner : IHostedService, IDisposable
                 {
                     psi.Environment[k] = v;
                 }
-                psi.Environment["BROWSER"] = $"{match.Left} {match.Right}";   // seats played from browsers
+                // Seats played from browsers: the people. An agent facing one plays at human speed.
+                psi.Environment["BROWSER"] = string.Join(' ', new[] { match.Left, match.Right }.Where(PlayRoom.IsPerson));
             }
 
             proc = new Process { StartInfo = psi, EnableRaisingEvents = true };
@@ -347,7 +360,9 @@ public sealed partial class MatchRunner : IHostedService, IDisposable
                 }
             }
             return new ControlResult(StatusCodes.Status200OK,
-                $"Match on: {MatchChoices.Fighters[match.Left]} v {MatchChoices.Fighters[match.Right]}, first to {match.FirstTo}, {match.Pace} pace.", Status());
+                match.Mode == "duel"
+                    ? $"Fight on: {MatchChoices.Fighters[match.Left]} v {MatchChoices.Fighters[match.Right]}, {match.FirstTo} round{(match.FirstTo == 1 ? "" : "s")} to win, {match.Pace} pace."
+                    : $"Match on: {MatchChoices.Fighters[match.Left]} v {MatchChoices.Fighters[match.Right]}, first to {match.FirstTo}, {match.Pace} pace.", Status());
         }
 
         // It never got going: end whatever is left and report why.
@@ -506,7 +521,7 @@ public sealed partial class MatchRunner : IHostedService, IDisposable
         var shown = running ? _match : _waiting;
         return new ControlStatus(UnavailableReason is null, UnavailableReason, running,
             running ? _game : null, shown?.FirstTo, shown?.Pace, shown?.Left, shown?.Right, running ? _started : null, _lastResult,
-            Waiting: !running && _waiting is not null, Lobby: _room?.View());
+            Waiting: !running && _waiting is not null, Lobby: _room?.View(), Mode: shown?.Mode);
     }
 
     private void Keep(string? line)

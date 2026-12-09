@@ -7,7 +7,8 @@ namespace GitFighter.Stage;
 /// The settings menu's API: GET /api/control (can matches start here, and is one running),
 /// POST /api/control/start ({"firstTo": 3|5|11, "pace": "normal"|"fast", and optionally
 /// "left" and "right": two different ones of "zip"|"bolt"|"yoyo"|"michael"|"ashley",
-/// default zip and bolt, and "browser": true to have two people play from their browsers}),
+/// default zip and bolt, "browser": true to have the people play from their browsers, and "mode":
+/// "rally" or "duel"}),
 /// GET /api/control/seats (the browser players' join links) and POST /api/control/stop. The POSTs are refused when lan is on, and unless the request comes
 /// from this localhost page: a loopback peer address, a loopback Host and an Origin equal to it.
 /// </summary>
@@ -110,7 +111,7 @@ public static class ControlEndpoints
     /// </summary>
     private static async Task<(MatchRequest? Match, string? Error)> ReadChoices(HttpRequest req, CancellationToken ct)
     {
-        const string bad = "Send firstTo (3, 5 or 11) and pace (normal or fast), and optionally left and right (and browser).";
+        const string bad = "Send firstTo (3, 5 or 11; 1 to 3 rounds for a duel) and pace (normal or fast), and optionally left and right (and browser, and mode).";
         if (!req.HasJsonContentType())
         {
             return (null, "Send the choices as JSON.");
@@ -143,6 +144,12 @@ public static class ControlEndpoints
                 && root.TryGetProperty("browser", out var b) && b.ValueKind is JsonValueKind.True or JsonValueKind.False)
             {
                 match = new MatchRequest(firstTo, pace, l5, r5, b.GetBoolean());
+            }
+            else if (fields == 6 && Text(root, "left") is { } l6 && Text(root, "right") is { } r6
+                && root.TryGetProperty("browser", out var b6) && b6.ValueKind is JsonValueKind.True or JsonValueKind.False
+                && Text(root, "mode") is { } mode)
+            {
+                match = new MatchRequest(firstTo, pace, l6, r6, b6.GetBoolean(), mode);
             }
             else
             {
