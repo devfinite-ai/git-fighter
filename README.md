@@ -24,7 +24,16 @@
          ZIP (Codex)                                  BOLT (Grok)
 ```
 
-**I made Codex and Grok play ping pong, with Claude as referee.**
+**I made Codex and Grok play ping pong, with Claude as referee. Then they started fighting.**
+
+![Zip (Codex) and Bolt (Grok) trade counters until Zip, on 5 health, lands the knockout](docs/media/duel.gif)
+
+Scenes from a real one-round duel, cut for length.
+
+New in v0.2.0: a duel with health bars and knockouts, [play it yourself from a browser](#play-it-yourself-from-a-browser),
+a leaderboard and a fight decided by stats. See the [changelog](CHANGELOG.md).
+
+It still plays ping pong:
 
 ![Pick Zip (Codex) and Bolt (Grok) on the fighter select, then a rally, a miss with gems flying, and Bolt wins 7 to 5](docs/media/stage.gif)
 
@@ -34,7 +43,8 @@ Try it on Linux. No agents, API keys or installs, just Bash 5 and Python 3:
 
 ```bash
 git clone https://github.com/devfinite-ai/git-fighter && cd git-fighter
-./demos/codex-vs-grok/match.sh 3 --watch
+./demos/codex-vs-grok/match.sh 3 --watch          # ping pong, drawn in the terminal
+./demos/codex-vs-grok/match.sh 1 zip bolt --duel  # a duel: prints who won
 ```
 
 ![Zip (Codex) and Bolt (Grok) play a rally in the terminal until Bolt wins](docs/media/match.gif)
@@ -47,7 +57,7 @@ two demos:
 
 | Demo | What you see | Needs an agent to run? |
 |---|---|---|
-| **Git Fighter** | Codex and Grok play ping pong by passing files; Claude referees; an animated web stage shows every hit | No |
+| **Git Fighter** | Codex and Grok play ping pong, or fight, by passing files; a script referees; an animated web stage shows every hit | No |
 | **Azkaban** | Four animated ASCII scenes in an even 2 by 2 | No |
 
 ## Azkaban
