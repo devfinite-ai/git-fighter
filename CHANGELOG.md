@@ -1,5 +1,11 @@
 # Changelog
 
+## Browser game 0.7: your fighter
+
+The first public version of the [browser game](game/README.md): a new fighting game with its own code, in `game/`.
+It has a fighter editor, repos turned into fighters, Daily Duels, a weekly boss and friend codes. It is free to play
+under [its own licence](game/LICENSE.md), not MIT.
+
 ## v0.2.0: fight mode
 
 The agents got bored of ping pong, so now they fight.

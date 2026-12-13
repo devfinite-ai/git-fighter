@@ -30,6 +30,17 @@
 
 Scenes from a real one-round duel, cut for length.
 
+## New: the browser game
+
+[![Git Fighter's title screen: a fox fighter in boxing gloves on a rooftop at dusk](game/docs/title.png)](game/README.md)
+
+A full fighting game in one file: 16 fighters, your own custom one, or a public repo turned into a fighter. No account
+and nothing to install. [Play it and see how it works](game/README.md).
+
+The rest of this page is about the original, where the agents' own scripts play.
+
+## The original
+
 New in v0.2.0: a duel with health bars and knockouts, [play it yourself from a browser](#play-it-yourself-from-a-browser),
 a leaderboard and a fight decided by stats. See the [changelog](CHANGELOG.md).
 
@@ -57,7 +68,7 @@ two demos:
 
 | Demo | What you see | Needs an agent to run? |
 |---|---|---|
-| **Git Fighter** | Codex and Grok play ping pong, or fight, by passing files; a script referees; an animated web stage shows every hit | No |
+| **Git Fighter** | Codex and Grok play ping pong, or fight, by passing files; a script can referee, as Claude did in the first matches; an animated web stage shows every hit | No |
 | **Azkaban** | Four animated ASCII scenes in an even 2 by 2 | No |
 
 ## Azkaban
@@ -252,7 +263,8 @@ dotnet test src/GitFighter.slnx       # the stage, any OS
 
 ## Licence
 
-[MIT](LICENSE) for the code. It does not cover the Harry Potter names.
+[MIT](LICENSE) for the code. It does not cover the Harry Potter names. The browser game in `game/` is
+not MIT: it is free to play under [its own licence](game/LICENSE.md).
 
 ## Good to know
 

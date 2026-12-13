@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src https://api.github.com https://gitlab.com; base-uri 'none'; form-action 'none'">
+<title>Git Fighter 0.7 • Your fighter</title>
+<style>
+*{box-sizing:border-box}body{margin:0;overflow:hidden;background:#100d21;display:grid;place-items:center;height:100dvh;color:#fff6d8;font:16px Arial,sans-serif}
+canvas{width:min(100vw,177.77778dvh);aspect-ratio:16/9;outline:none;touch-action:none;user-select:none}
+dialog{background:#1c1736;color:inherit;border:3px solid #ffda72;border-radius:24px;width:min(94vw,780px);max-height:95dvh;padding:clamp(16px,3vw,32px);box-shadow:0 12px 0 #100b20;overflow:auto}
+dialog::backdrop{background:#100b26bc}
+h1,h2,button{font:italic 900 17px 'Arial Black',Arial,sans-serif;margin:0}h1{font-size:clamp(24px,5vw,42px);letter-spacing:-2px}h2{color:#ffce57;margin-top:22px}
+p{color:#d9d1e7;line-height:1.4;margin:7px 0 12px}button,input{padding:12px;border:0;border-radius:9px}button{background:#72ffdf;color:#161330;cursor:pointer}button:disabled{opacity:.55}button:hover{background:#fff6d8}input{background:#342854;color:#fff;font:inherit;min-width:0;width:100%;border:1px solid #6e6087}.row{display:flex;align-items:center;gap:10px}.row>label{flex:1;color:#f7d58c;font-weight:bold;font-size:14px}.row input{margin-top:5px}.row button{flex-shrink:0}
+#close{float:right;background:#49375e;color:#fff6d8}#report{font-weight:bold;color:#71ffe0;white-space:pre-line}
+#equip{background:#ffce57}#preview{width:135px;flex:none;aspect-ratio:1/1}
+@media(max-width:580px){.row{flex-wrap:wrap}.row label{min-width:40%}#preview{width:90px}}
+details{margin:15px 0;background:#302850;padding:12px;border-radius:12px}summary{cursor:pointer;color:#8effe9;font-weight:bold}#statsView{font-size:14px;white-space:pre-line}#delta{color:#ffc158}#report{overflow-wrap:anywhere}#corner{margin:8px 0}#preview{width:clamp(110px,23vw,188px);aspect-ratio:340/470}#statsView{font-size:13px;line-height:1.35}#report{margin-top:3px}#forget{background:#443569;color:white}button{cursor:pointer}button:focus-visible,input:focus-visible{outline:3px solid white}
+#studio{width:min(100vw,177.778dvh);height:min(56.25vw,100dvh);max-width:100vw;max-height:100dvh;border:0;border-radius:0;padding:0;background:#110e29;container-type:inline-size}
+#studio[open]{display:grid;grid-template-rows:12% 76% 12%;overflow:hidden}
+#studio header,#studio footer,.studioTools{display:flex;gap:1cqw;align-items:center;justify-content:space-between;padding:0 3cqw}
+#studio header{border-bottom:2px solid #443871}
+#studio h1,#studio .primary{font:italic 4.2cqw Impact,'Arial Black',sans-serif;letter-spacing:.05cqw;text-transform:uppercase}
+#studio h1:before{content:'///';color:#56ffe2;margin-right:1.5cqw}
+#studio small,#why{font:bold 1.36cqw Consolas,monospace;color:#c1baf6}
+#studio main{display:grid;grid-template-columns:43% 57%;min-height:0}
+#studio nav{display:flex;flex-direction:column;gap:.48cqw;padding:1.45cqw 2cqw 1.45cqw 3cqw}
+#studio button,#studio input{font:bold 1.47cqw Arial;color:#fff8ed;background:#302859;padding:.78cqw 1cqw;border-radius:.45cqw}
+#studio button:hover,#studio button:focus-visible,#studio input:focus{color:#16112a;background:#ffdb58;outline:0}
+#studio .row{flex:1;gap:0;background:#26204b;transform:skew(-6deg);padding-left:1.5cqw}
+#studio .row>*{transform:skew(6deg)}
+#studio .row button,#studio .row input{height:100%;background:transparent;text-transform:capitalize;border:0}
+#studio .row:focus-within{background:#ffdb58;color:#16112a}
+#studio .row:focus-within *{color:#16112a}
+#studio .row .value{flex:1;font-weight:900;padding:.3cqw}
+#studio .row span{width:30%;font-weight:bold;font-size:1.5cqw}
+#studio input[type=color]{height:3.2cqw;flex:1;padding:.1cqw .4cqw}
+#studio .primary{color:#100e27;background:#5bffe1;font-size:2.2cqw;padding:.8cqw 2.5cqw;transform:skew(-8deg)}
+#studio .primary:focus-visible,#studio .primary:hover{background:#ffdb58}
+#studio section{position:relative;min-height:0;overflow:hidden}
+#mannequin{width:100%;height:100%;aspect-ratio:auto}
+.studioTools{position:absolute;bottom:.85cqw;left:0;right:0;justify-content:center}
+#studio footer{border-top:2px solid #423771}
+#why{display:block;position:absolute;top:1cqw;left:3%;right:3%;text-align:center;color:#fff;background:#120f29e0;padding:.55cqw;border-radius:6px}
+#studio [hidden]{display:none}
+#studio .row button:focus-visible{box-shadow:inset 0 -4px #cc3d67}
+@media(max-width:680px) and (orientation:portrait){
+ #studio[open]{width:100vw;height:100dvh;grid-template-rows:52px minmax(0,1fr) auto}
+ #studio h1{font-size:6.8cqw}#studio small,#why{font-size:12px}
+ #studio main{display:flex;flex-direction:column-reverse}
+ #studio nav{overflow:auto;gap:6px;flex:1}
+ #studio .row{min-height:45px;flex-wrap:nowrap}
+ #studio section{height:min(35dvh,68cqw);flex:none;background:#251945}
+ #mannequin{object-fit:contain}
+ #studio footer{padding:6px;flex-wrap:wrap;justify-content:center}
+ #studio .row span,#studio .row button,#studio .row input,#studio button{font-size:15px;min-height:44px;padding:6px}
+ #studio footer button{font-size:12px;padding:4px}#studio .primary{font-size:21px;flex-basis:100%}
+ #studio input[type=color]{height:44px}
+}
+#sessions .row{margin:9px 0;flex-wrap:wrap}
+#sessions input{max-width:90px}
+#sessions select{background:#35295a;color:white;padding:9px;border-radius:6px;width:100%}
+#sessions label{min-width:95px}
+</style></head>
+<body><img hidden id="splash" alt="" src="../design/07/title.png"><canvas width="1280" height="720" tabindex="0" aria-label="Git Fighter. Enter to start. A and D move, W jumps, J punches, K kicks, Space fires or grabs. G opens Repo Showdown. Escape pauses."></canvas>
+<dialog id="studio" aria-label="Fighter editor">
+<header><h1>Your fighter</h1><small id="starter"></small></header>
+<main><nav id="fields" aria-label="Appearance and special"></nav>
+<section><canvas id="mannequin" width="730" height="547"></canvas>
+<output id="why" aria-live="polite"></output>
+<div class="studioTools"><button id="jab">J · Try punch</button><button id="detail">I · Why this part?</button><button id="trim">Finish & armour</button></div></section></main>
+<footer><button id="leave">Back</button><button id="undo">Z · Undo</button><button id="random">R · Randomise</button><button id="reset">X · Reset</button><button id="download">F · Export</button><button id="saveFight" class="primary">Save & fight</button></footer>
+</dialog>
+<dialog id="codePanel">
+<button id="exitCode" style="float:right" aria-label="Close">X</button>
+<h1>RIVAL CODE</h1>
+<p>Paste a GF7G ghost to face an approximation of a friend's habits. Enter a code from a scorecard to replay the same solo matchup. Custom fighters appear as guests. Your saved corners stay intact.</p>
+<div class="row"><input id="ticket" maxlength="150" autocomplete="off" aria-label="Rival code" placeholder="GF6-121L-0"><button id="acceptCode">PLAY</button></div>
+<p id="codeStatus" role="status"></p>
+<button id="demoCode" style="background:#ffce49">DUCKDB VS RIPGREP &nbsp; / &nbsp; BEAT 1,764</button>
+</dialog>
+<dialog id="forgePanel">
+<button id="close" aria-label="Close">×</button>
+<h1>IMPORT GIT URL</h1><h2 id="corner"></h2>
+<p>Public GitHub or GitLab.com project. No tokens. Generate again to check for merged requests and changes.</p>
+<div class="row"><input id="slug" aria-label="Public repository URL" placeholder="github.com/owner/project" autocomplete="off" spellcheck="false"><button id="lookup">GENERATE</button></div>
+<details id="local"><summary>Choose a local checkout instead</summary>
+<p>Any Git host, including private projects. Code stays on device. Add optional counts first.</p>
+<div class="row" id="stats"></div><br>
+<input type="file" webkitdirectory multiple hidden id="folder"><button id="choose">CHOOSE FOLDER</button></details>
+<div class="row"><canvas id="preview" width="340" height="470" hidden></canvas>
+<div><p id="report" role="status"></p><p id="statsView"></p><strong id="delta"></strong></div></div>
+<p id="fileMessage" role="status"></p><div class="row"><button id="equip" hidden>USE FIGHTER</button><button id="editImport" hidden>EDIT</button><button id="forget">RESET CORNER</button></div>
+<button id="follow" hidden></button>
+<p>Link one public project's merge XP to your current fighter without changing their look. After the opening input, check that host at most once per 24 hours. Unlink in Collection.</p>
+<p>Progress is saved in this browser. Each new merged PR or MR since the first equipped count adds 20 fight XP, up to 60 a day. Activity is sampled. Missing data grants no bonus. Repo XP scores 2 per star, 5 per fork, 20 per merged PR or MR and 15 per completed issue (closed on GitLab).</p>
+</dialog>
+<script src="arena.js"></script><script src="city.js"></script><script src="cast.js"></script><script src="sound.js"></script><script src="forge.js"></script><script src="snapshots.js"></script><script src="outfit.js"></script><script src="league.js"></script><script src="showdown.js"></script><script src="editor.js"></script><script src="club.js"></script><script src="play.js"></script></body></html>
