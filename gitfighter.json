@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "name": "Michael",
+  "head": "phones",
+  "body": "amp",
+  "finish": "enamel",
+  "armour": "bare",
+  "wear": "clean",
+  "gloves": "amp",
+  "colours": [
+    "#23CDDD",
+    "#B7FFF4",
+    "#3254AA"
+  ],
+  "voice": "bass",
+  "special": "power-chord",
+  "pose": "salute"
+}
